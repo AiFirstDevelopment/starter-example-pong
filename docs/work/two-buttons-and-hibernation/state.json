@@ -2,7 +2,7 @@
   "slug": "two-buttons-and-hibernation",
   "branch": "feature/two-buttons-and-hibernation",
   "stage": "built",
-  "updated": "2026-09-06T12:16:38Z",
+  "updated": "2026-09-06T12:22:43Z",
   "plan": {
     "acs": 10,
     "steps": 8,
@@ -11,14 +11,15 @@
   },
   "build": {
     "stepsDone": 8,
-    "deviations": 19,
+    "deviations": 20,
     "suite": "green",
-    "head": "d44d32d"
+    "head": "1bab8ef"
   },
   "log": [
     "2026-08-29T21:44:41Z 1-plan planned 10 ACs, 8 steps, 0 open questions; branched from main at d853c07. Drops the typed table-id path per the user, and closes four recorded follow-ups including harden-and-rematch E2 (hibernation).",
     "2026-09-06T11:29:03Z plan approved by user via 1-plan",
     "2026-09-06T11:29:03Z pipeline launched, diffRange d853c07...HEAD (forked from main)",
-    "2026-09-06T12:16:38Z 2-build built 8/8, 19 deviations incl. 2 PLAN DEFECTs (AC1 vs the test strategy on status copy; an evicted table forgets its game), suite green: 146 unit across two vitest projects + 76 behavioural, on macOS and in node:22-bookworm"
+    "2026-09-06T12:16:38Z 2-build built 8/8, 19 deviations incl. 2 PLAN DEFECTs (AC1 vs the test strategy on status copy; an evicted table forgets its game), suite green: 146 unit across two vitest projects + 76 behavioural, on macOS and in node:22-bookworm",
+    "2026-09-06T12:22:43Z 2-build built 8/8, 20 deviations incl. 2 PLAN DEFECTs (AC1 vs the test strategy on the status copy; an evicted table forgets its game), suite green: 146 unit across two vitest projects + 79 behavioural, on macOS and in node:22-bookworm"
   ]
 }
