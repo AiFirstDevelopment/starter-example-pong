@@ -185,7 +185,7 @@ test('AC2: a browser holding no seat cannot start a game', async ({ browser }) =
   const third = await joinTable(browser, table);
   await expect
     .poll(() => statusOf(third.page), { timeout: CONVERGE_MS })
-    .toBe(`Table ${table} is in use. Agree another id and try that one.`);
+    .toBe('This game already has two players.');
 
   await watchScore(first.page);
   await watchScore(second.page);

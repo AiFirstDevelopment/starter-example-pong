@@ -108,7 +108,7 @@ test('AC4: a third browser is refused, and the two playing never notice', async 
 
   await expect
     .poll(() => statusOf(third.page), { timeout: CONVERGE_MS })
-    .toBe(`Table ${table} is in use. Agree another id and try that one.`);
+    .toBe('This game already has two players.');
   // Turned away rather than seated: it was never given a paddle.
   expect(await labels(third.page)).toEqual({ left: 'Left', right: 'Right' });
 
@@ -141,7 +141,7 @@ test('AC6: a player leaving is announced, and frees the table for somebody else'
   // Told, and told within the five seconds the criterion allows.
   await expect
     .poll(() => statusOf(first.page), { timeout: 5000 })
-    .toBe(`Your opponent left. Waiting for another player at table ${table}.`);
+    .toBe('Your opponent left. Waiting for another player.');
 
   // And the table is free: the next arrival is admitted, on the paddle the
   // player who left was holding, rather than refused.
@@ -186,7 +186,7 @@ test('AC7: a table nobody is at times out, and starts over at 0-0', async ({ bro
   await first.close();
   await expect
     .poll(() => statusOf(second.page), { timeout: CONVERGE_MS })
-    .toBe(`Your opponent left. Waiting for another player at table ${table}.`);
+    .toBe('Your opponent left. Waiting for another player.');
   const abandoned = await scoreOf(second.page);
   expect(abandoned).not.toBe('0-0');
   await second.close();

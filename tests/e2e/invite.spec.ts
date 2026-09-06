@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 
 import { computedStyle } from './support/pong';
 import {
@@ -43,14 +43,20 @@ async function createTable(seat: TablePage): Promise<string> {
   return link;
 }
 
-/** The table id the line under the court says this page is waiting at. */
-async function tableNamedInStatus(page: Page): Promise<string> {
-  const line = await statusOf(page);
-  const named = /at table (.+)\.$/.exec(line);
-  if (named === null) {
-    throw new Error(`the status line does not name a table: ${line}`);
+/**
+ * The table id this page is at, taken out of the link it is offering.
+ *
+ * Out of the link because that is the only place a player ever meets it now:
+ * the line under the court used to name the table and no longer does, since a
+ * player who cannot type an id anywhere has no use for being told one
+ * (`two-buttons-and-hibernation` AC1).
+ */
+function tableIn(link: string): string {
+  const named = new URL(link).searchParams.get('table');
+  if (named === null || named === '') {
+    throw new Error(`the link does not name a table: ${link}`);
   }
-  return named[1];
+  return named;
 }
 
 test('AC5: a table can be started without typing anything, and the page shows the way in', async ({
@@ -61,14 +67,17 @@ test('AC5: a table can be started without typing anything, and the page shows th
 
   // At a table, with a paddle, waiting — the chooser is behind them.
   await expect(host.page.locator('#choose')).toBeHidden();
-  expect(await statusOf(host.page)).toContain('Waiting for another player at table ');
+  expect(await statusOf(host.page)).toContain('Waiting for another player');
 
-  // And the URL on screen is the way in to *this* table, not merely a URL.
-  const named = await tableNamedInStatus(host.page);
-  expect(new URL(link).searchParams.get('table')).toBe(named);
+  // And the URL on screen is the way in to a table, not merely a URL — the
+  // address bar names the same one, and `AC8` below opens it in a second
+  // browser and lands at this player's game.
+  expect(tableIn(link)).not.toBe('');
+  expect(host.page.url()).toBe(link);
 
-  // Nothing was typed to get here: the field is untouched and still empty.
-  await expect(host.page.locator('#table-id')).toHaveValue('');
+  // Nothing was typed to get here, and there was nothing to type into: the
+  // field and its Join button are gone (AC1).
+  await expect(host.page.locator('input')).toHaveCount(0);
 
   await host.close();
 });
@@ -79,10 +88,9 @@ test('AC6: the id the page mints is a sayable one', async ({ browser }) => {
   // generator rather than to something easier: an id off the clock, or a
   // counter, would sail through every assertion in this file but this one.
   const host = await prepareTablePage(browser);
-  await createTable(host);
+  const link = await createTable(host);
 
-  const named = await tableNamedInStatus(host.page);
-  expect(named).toMatch(/^[a-z]+-[a-z]+-\d{3}$/);
+  expect(tableIn(link)).toMatch(/^[a-z]+-[a-z]+-\d{3}$/);
 
   await host.close();
 });
@@ -107,7 +115,6 @@ test('a reload comes back to the table that was created, not to the chooser', as
    */
   const host = await prepareTablePage(browser);
   const link = await createTable(host);
-  const named = await tableNamedInStatus(host.page);
 
   // The address bar is the link, so there is something for a reload to use.
   expect(host.page.url()).toBe(link);
@@ -116,10 +123,12 @@ test('a reload comes back to the table that was created, not to the chooser', as
 
   // Back at the same table rather than back at the question. The seat is
   // retaken by the new socket — the old one went with the old page — so this is
-  // the arrival path a link already uses, not a resumption of anything.
+  // the arrival path a link already uses, not a resumption of anything. The
+  // link is what says it is the *same* table: the line under the court no
+  // longer names one, and this one is character for character the first.
   await expect
     .poll(() => statusOf(host.page), { timeout: CONVERGE_MS })
-    .toBe(`You have the left paddle. Waiting for another player at table ${named}.`);
+    .toBe('You have the left paddle. Waiting for another player.');
   await expect(host.page.locator('#choose')).toBeHidden();
   await expect(host.page.locator('#invite-url')).toHaveText(link);
 
@@ -176,28 +185,51 @@ test('AC8: opening the link in a second browser joins the same table', async ({ 
   await guest.close();
 });
 
-test('AC9: an id typed by hand joins a table a generated link created', async ({ browser }) => {
+/*
+ * `AC9: an id typed by hand joins a table a generated link created` stood here.
+ * It went with the field it typed into — the one shrinkage
+ * `two-buttons-and-hibernation` AC10 permits — and what it proved, that a
+ * second browser reaches the table the first one made, is what `AC8` above
+ * proves through the link, which is now the only way in.
+ *
+ * What takes its place is the case the field used to cover for: a game that has
+ * a seat free again. Retyping the id was how a third person got in; the link is
+ * all there is now, so the link has to come back.
+ */
+
+test('AC2: the link comes back when an opponent leaves, and still leads to this game', async ({
+  browser,
+}) => {
   const host = await prepareTablePage(browser);
   const link = await createTable(host);
-  const minted = new URL(link).searchParams.get('table') ?? '';
 
-  // The other way in, unchanged: the field and the button that were always
-  // there, given the id the page generated rather than one agreed out loud.
   const guest = await prepareTablePage(browser);
-  await enterAt(guest, '/');
-  await guest.page.locator('#table-id').fill(minted);
-  await guest.page.locator('#play-table').click();
-
-  await expect(guest.page.locator('#choose')).toBeHidden();
+  await enterAt(guest, link);
   await expect.poll(() => statusOf(host.page), { timeout: CONVERGE_MS }).toBe('');
-  await expect.poll(() => statusOf(guest.page), { timeout: CONVERGE_MS }).toBe('');
-  await expect.poll(() => labels(guest.page), { timeout: CONVERGE_MS }).toEqual({
+  // Playing, so there is nobody to invite and no link on screen.
+  await expect(host.page.locator('#invite')).toBeHidden();
+
+  await guest.close();
+
+  // A seat is free again, and the way in comes back with it — the same link,
+  // for the same game, rather than a new game the friend was never sent.
+  await expect
+    .poll(() => statusOf(host.page), { timeout: CONVERGE_MS })
+    .toBe('Your opponent left. Waiting for another player.');
+  await expect(host.page.locator('#invite')).toBeVisible();
+  await expect(host.page.locator('#invite-url')).toHaveText(link);
+
+  // And it is a link that works: somebody opens it and takes the free paddle.
+  const another = await prepareTablePage(browser);
+  await enterAt(another, link);
+  await expect.poll(() => labels(another.page), { timeout: CONVERGE_MS }).toEqual({
     left: 'Opponent',
     right: 'You',
   });
+  await expect.poll(() => statusOf(host.page), { timeout: CONVERGE_MS }).toBe('');
 
   await host.close();
-  await guest.close();
+  await another.close();
 });
 
 test('AC10: with no clipboard the link is still there, and the page says so', async ({

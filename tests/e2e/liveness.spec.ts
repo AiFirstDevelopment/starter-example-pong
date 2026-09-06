@@ -61,7 +61,7 @@ test('AC1: a socket that stops answering loses its seat, and the player still th
   // fails and a table that notices at the timeout passes with room to spare.
   await expect
     .poll(() => statusOf(staying.page), { timeout: TEST_LIVENESS_TIMEOUT_MS * 2 })
-    .toBe(`Your opponent left. Waiting for another player at table ${table}.`);
+    .toBe('Your opponent left. Waiting for another player.');
 
   // And the socket was hung up on, not merely forgotten. A seat given back
   // while the connection is left open gives back nothing that costs anything:
@@ -112,8 +112,8 @@ test('AC2: a player who parks their paddle and stops moving keeps their seat', a
   // Neither was ever told the other had gone, and neither lost its connection.
   for (const seat of [first, second]) {
     const said = await statusesSeen(seat.page);
-    expect(said).not.toContain(`Your opponent left. Waiting for another player at table ${table}.`);
-    expect(said).not.toContain(`Lost the connection to table ${table}.`);
+    expect(said).not.toContain('Your opponent left. Waiting for another player.');
+    expect(said).not.toContain('Lost the connection to the game.');
   }
 
   // Still being sent the court, on both sides.
@@ -132,5 +132,5 @@ test('AC2: a player who parks their paddle and stops moving keeps their seat', a
   const third = await joinTable(browser, table);
   await expect
     .poll(() => statusOf(third.page), { timeout: CONVERGE_MS })
-    .toBe(`Table ${table} is in use. Agree another id and try that one.`);
+    .toBe('This game already has two players.');
 });

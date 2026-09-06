@@ -53,26 +53,28 @@
         already names a game — ?seed= for the one-player game, ?table= for a
         table — is a choice already made, and unhiding this first would flash a
         question at a player who never had one.
+
+        Two controls, and there is nothing to type. A game played with somebody
+        else is reached by a link, so the id behind it is minted here and never
+        shown: a field asking for one was a question about plumbing, put to a
+        player who has no way of knowing the answer (AC1).
       -->
-      <form id="choose" class="choose" hidden>
+      <div id="choose" class="choose" hidden>
         <button id="play-single" type="button">Single player</button>
         <span class="choose__or">or</span>
-        <button id="create-table" type="button">Create a table</button>
-        <span class="choose__or">or</span>
-        <label class="choose__label" for="table-id">Table id</label>
-        <input
-          id="table-id"
-          name="table-id"
-          type="text"
-          required
-          maxlength="64"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          placeholder="Johnny-13224"
-        />
-        <button id="play-table" type="submit">Join table</button>
-      </form>
+        <button id="create-table" type="button">Play with a friend</button>
+      </div>
+
+      <!--
+        The way on from a screen a player would otherwise be stuck on: a game
+        that already has two people in it, and a connection that has gone. Both
+        leave a page with a live socket and a running loop behind it, so what
+        this does is a real teardown rather than a form unhidden over the top of
+        one — see `returnToChooser` in `src/main.ts` (AC4, AC5).
+      -->
+      <p id="recover" class="recover" hidden>
+        <button id="recover-action" type="button"></button>
+      </p>
 
       <p class="controls">
         <button id="mute" type="button" aria-pressed="false">Sound on</button>
@@ -82,8 +84,8 @@
         Drag the court, move the mouse, or use <kbd>↑</kbd> / <kbd>↓</kbd> or
         <kbd>W</kbd> / <kbd>S</kbd>. Tap or click the court, or press any key,
         to start — on a phone the drag starts it too. <kbd>M</kbd> toggles
-        sound. First to 11 wins. Create a table and send the link, or agree an
-        id and both type it.
+        sound. First to 11 wins. To play with somebody else, start a game and
+        send them the link.
       </p>
     </main>
 

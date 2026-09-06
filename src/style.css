@@ -99,6 +99,17 @@ canvas {
 }
 
 /*
+ * The way on from a game that is full, or from a connection that has gone.
+ *
+ * No `display` of its own, unlike `.invite` and `.choose` below: those are flex
+ * rows and have to spell out what `hidden` means because their own `display`
+ * would beat the user-agent stylesheet's. This one has nothing to beat.
+ */
+.recover {
+  margin: 0;
+}
+
+/*
  * The link to a table somebody is waiting at.
  *
  * `hidden` is spelled out for the same reason `.choose` spells it out below:

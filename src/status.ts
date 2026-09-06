@@ -53,24 +53,31 @@ function winnerLine(state: GameState, slot: Slot | null): string {
  * The line under the court while playing at a table.
  *
  * Everything a table can say that a single-player game cannot: who has which
- * paddle, that nobody else is here yet, that the table was already taken, that
+ * paddle, that nobody else is here yet, that the game was already taken, that
  * the other player has gone. It is a pure function of the state and the session
  * for the same reason `statusText` is — most of these are reached only by two
  * browsers doing something to each other, and an unannounced one would ship.
+ *
+ * **The table id is not in any of them.** It is still there, in the session and
+ * in the middle of the link the waiting player is shown, because a rendezvous
+ * needs a name — but it is plumbing, and a player who cannot type it anywhere
+ * has no use for being told it (AC1). What replaces it is the link itself,
+ * which is the only form of the id a player can do anything with.
  */
 export function tableStatusText(state: GameState, session: Session): string {
-  const table = session.tableId ?? '';
   switch (session.connection) {
     case 'connecting':
-      return `Joining table ${table}…`;
+      return 'Joining the game…';
     case 'waiting':
-      return `${sideLine(session.slot)}Waiting for another player at table ${table}.`;
+      return `${sideLine(session.slot)}Waiting for another player.`;
     case 'opponent-left':
-      return `Your opponent left. Waiting for another player at table ${table}.`;
+      return 'Your opponent left. Waiting for another player.';
     case 'refused':
-      return `Table ${table} is in use. Agree another id and try that one.`;
+      // Full, and the way on is the control beside this line rather than
+      // another id to try: there is nothing left to type (AC4).
+      return 'This game already has two players.';
     case 'lost':
-      return `Lost the connection to table ${table}.`;
+      return 'Lost the connection to the game.';
     case 'playing':
       return state.phase === 'game-over' ? winnerLine(state, session.slot) : '';
     default:
@@ -85,7 +92,7 @@ export function sessionStatusText(
   touch: boolean,
 ): string {
   if (session.mode === 'choosing') {
-    return 'Choose single player, create a table, or join one by its id';
+    return 'Choose single player, or play with a friend';
   }
   if (session.mode === 'table') {
     return tableStatusText(state, session);

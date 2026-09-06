@@ -65,7 +65,7 @@ describe('sessionStatusText at a table', () => {
 
   it('asks the player to choose before either game has been picked', () => {
     expect(sessionStatusText(createState(1), choosing(), KEYBOARD)).toBe(
-      'Choose single player, create a table, or join one by its id',
+      'Choose single player, or play with a friend',
     );
   });
 
@@ -84,39 +84,62 @@ describe('sessionStatusText at a table', () => {
     );
   });
 
-  it('names the table on the way in', () => {
-    expect(sessionStatusText(createState(1), table, KEYBOARD)).toBe('Joining table Johnny-13224…');
+  it('says a game is being joined on the way in', () => {
+    expect(sessionStatusText(createState(1), table, KEYBOARD)).toBe('Joining the game…');
   });
 
   it('says which paddle is theirs while there is nobody to play', () => {
     expect(
       sessionStatusText(createState(1), { ...table, connection: 'waiting' }, KEYBOARD),
-    ).toBe('You have the left paddle. Waiting for another player at table Johnny-13224.');
+    ).toBe('You have the left paddle. Waiting for another player.');
     expect(
       sessionStatusText(
         createState(1),
         { ...table, slot: 'right', connection: 'waiting' },
         KEYBOARD,
       ),
-    ).toBe('You have the right paddle. Waiting for another player at table Johnny-13224.');
+    ).toBe('You have the right paddle. Waiting for another player.');
   });
 
-  it('says the table is in use when two people already have it', () => {
+  it('says the game is full when two people already have it', () => {
     expect(sessionStatusText(createState(1), { ...table, connection: 'refused' }, KEYBOARD)).toBe(
-      'Table Johnny-13224 is in use. Agree another id and try that one.',
+      'This game already has two players.',
     );
   });
 
-  it('says the opponent left, and that the table is waiting again', () => {
+  it('says the opponent left, and that the game is waiting again', () => {
     expect(
       sessionStatusText(createState(1), { ...table, connection: 'opponent-left' }, KEYBOARD),
-    ).toBe('Your opponent left. Waiting for another player at table Johnny-13224.');
+    ).toBe('Your opponent left. Waiting for another player.');
   });
 
   it('says the connection went, which is not the same as being refused', () => {
     expect(sessionStatusText(createState(1), { ...table, connection: 'lost' }, KEYBOARD)).toBe(
-      'Lost the connection to table Johnny-13224.',
+      'Lost the connection to the game.',
     );
+  });
+
+  it('AC1: never puts the table id in the line, in any state the table can be in', () => {
+    /*
+     * The id is still in the session — a rendezvous needs a name, and the link
+     * the waiting player is shown is built from it — but it is plumbing, and
+     * the user asked that a player never be shown it. Every connection state at
+     * once, so a line added later that names the table fails here rather than
+     * shipping.
+     */
+    const states: Array<Session['connection']> = [
+      'connecting',
+      'waiting',
+      'playing',
+      'opponent-left',
+      'refused',
+      'lost',
+    ];
+    for (const connection of states) {
+      expect(sessionStatusText(finished('player'), { ...table, connection }, KEYBOARD)).not.toContain(
+        'Johnny-13224',
+      );
+    }
   });
 
   it('says nothing while the ball is in play', () => {

@@ -114,7 +114,7 @@ test('AC5: the broadcast starts with the second player and stops when one leaves
   await second.close();
   await expect
     .poll(() => statusOf(first.page), { timeout: CONVERGE_MS })
-    .toBe(`Your opponent left. Waiting for another player at table ${table}.`);
+    .toBe('Your opponent left. Waiting for another player.');
 
   // And it stops again: at most the one court that says where the game froze.
   const alone = await snapshotsSeen(first.page);

@@ -8,7 +8,13 @@ import {
   score,
   sounds,
 } from './support/pong';
-import { freshTableId, installSocketShim, socketAttempts, statusOf } from './support/table';
+import {
+  CONVERGE_MS,
+  freshTableId,
+  installSocketShim,
+  socketAttempts,
+  statusOf,
+} from './support/table';
 
 /**
  * The choice at the door, and the promise that came with it: single player is
@@ -26,11 +32,17 @@ test('AC1: the page offers both games and starts neither on its own', async ({ p
   const chooser = page.locator('#choose');
   await expect(chooser).toBeVisible();
   await expect(page.locator('#play-single')).toBeVisible();
-  await expect(page.locator('#table-id')).toBeVisible();
-  await expect(page.locator('#play-table')).toBeVisible();
+  await expect(page.locator('#create-table')).toBeVisible();
   await expect(page.locator('#status')).toHaveText(
-    'Choose single player, create a table, or join one by its id',
+    'Choose single player, or play with a friend',
   );
+
+  // Exactly two, and nothing to type. The field and its Join button are not
+  // hidden, they are gone: a table id is plumbing, and the question it asked
+  // was one a player has no way of answering (AC1).
+  await expect(chooser.locator('button')).toHaveCount(2);
+  await expect(chooser.locator('input')).toHaveCount(0);
+  await expect(page.locator('input')).toHaveCount(0);
 
   // Neither game is entered by default. A key press, a click on the court —
   // everything that starts the one-player game once it has been chosen — leaves
@@ -65,30 +77,46 @@ test('AC1: choosing single player starts the game the page has always played', a
   expect(await courtImage(page)).not.toBe(moving);
 });
 
-test('AC1: typing a table id joins that table instead', async ({ page }) => {
-  const table = freshTableId('chooser');
-  await page.goto('/');
+/*
+ * The two tests that stood here — an id typed into the field joins that table,
+ * and an empty one starts nothing — went with the field itself: they were the
+ * tests of the typed-id path, which is the one shrinkage
+ * `two-buttons-and-hibernation` AC10 permits. The two below are what they
+ * become at the surface that survived them. A link is now the only way to
+ * somebody else's game, so it is the link that has to go straight in, and the
+ * link that has to fall back to the question when it names nothing usable.
+ */
 
-  await page.locator('#table-id').fill(table);
-  await page.locator('#play-table').click();
+test('AC1: a link to a game goes straight into it, rather than asking first', async ({ page }) => {
+  const table = freshTableId('by-link');
+  await installSocketShim(page);
+  await page.goto(`/?table=${table}`);
 
+  // A choice already made: the question is never put, and the page is at the
+  // game the link named rather than at the one it might have offered.
   await expect(page.locator('#choose')).toBeHidden();
-  // The clock is frozen, so this is what the page says before any answer can
-  // come back: it has left the one-player game behind and gone to the table.
   await expect
-    .poll(() => statusOf(page))
-    .toContain(`table ${table}`);
+    .poll(() => statusOf(page), { timeout: CONVERGE_MS })
+    .toContain('Waiting for another player');
+  expect(await socketAttempts(page)).toBe(1);
 });
 
-test('AC1: an empty table id is not a table, and does not start anything', async ({ page }) => {
-  await page.goto('/');
-
-  await page.locator('#play-table').click();
+test('AC1: a URL naming no usable game asks the question rather than joining one', async ({
+  page,
+}) => {
+  // What a link mangled in transit looks like: the parameter is there and the
+  // id is not. There is no field to retype it into any more, so the page has to
+  // land somewhere a player can act — which is the question.
+  await installSocketShim(page);
+  await page.goto('/?table=');
 
   await expect(page.locator('#choose')).toBeVisible();
   await expect(page.locator('#status')).toHaveText(
-    'Choose single player, create a table, or join one by its id',
+    'Choose single player, or play with a friend',
   );
+  // And nothing was opened on the strength of it: an empty id is not a table,
+  // and a table addressed is a Durable Object created.
+  expect(await socketAttempts(page)).toBe(0);
 });
 
 test('AC9: single player plays to a point with the table server unreachable', async ({

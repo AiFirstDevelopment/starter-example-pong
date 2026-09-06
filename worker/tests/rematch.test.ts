@@ -18,7 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Table, type Env } from '../table';
 import { FakeSocket, installWorkersRuntime, messages, openSocket } from './support/workers';
 
-let runtime: { restore: () => void };
+let runtime: ReturnType<typeof installWorkersRuntime>;
 
 beforeEach(() => {
   runtime = installWorkersRuntime();
@@ -40,7 +40,7 @@ afterEach(() => {
  */
 function emptyTable(): Table {
   const env = { TABLE: undefined as unknown as DurableObjectNamespace } satisfies Env;
-  return new Table({} as DurableObjectState, env);
+  return new Table(runtime.state, env);
 }
 
 /** The kinds of message this end has been told about, in order. */

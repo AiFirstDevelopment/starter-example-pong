@@ -42,6 +42,26 @@ export const IDLE_TIMEOUT_MS = 60_000;
 export const HEARTBEAT_INTERVAL_MS = 1000;
 
 /**
+ * The exact frame a browser beats with, and the exact frame it gets back.
+ *
+ * Exact, character for character, because the table does not read either of
+ * them: a hibernating Durable Object hands its runtime this pair through
+ * `setWebSocketAutoResponse`, and the runtime answers a frame that matches
+ * `HEARTBEAT_FRAME` byte for byte without waking the object at all. A beat that
+ * differs by a space is a beat the object is woken for, once a second, per
+ * socket — which is the whole saving gone. So both ends take the frame from
+ * here rather than each building one, and the client sends this string rather
+ * than stringifying a message that happens to equal it today.
+ *
+ * The reply is not a `ServerMessage` and is not meant to be: nothing needs it,
+ * `parseServerMessage` drops any kind it does not know, and a pair has to name
+ * some response. Naming a real message kind would invite a client to start
+ * depending on one the object never sent.
+ */
+export const HEARTBEAT_FRAME = JSON.stringify({ kind: 'alive' });
+export const HEARTBEAT_REPLY = JSON.stringify({ kind: 'beat' });
+
+/**
  * How long a seated socket may say nothing at all before its seat is taken back.
  *
  * The socket, not the player: a player holding still is beating away underneath,

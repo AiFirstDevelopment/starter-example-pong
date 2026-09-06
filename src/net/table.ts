@@ -13,6 +13,7 @@
  */
 
 import {
+  HEARTBEAT_FRAME,
   HEARTBEAT_INTERVAL_MS,
   SNAPSHOT_INTERVAL_MS,
   parseServerMessage,
@@ -112,6 +113,21 @@ export function joinTable(tableId: string, events: TableEvents): TableSocket {
     socket.send(JSON.stringify(message));
   }
 
+  /**
+   * Beat, as the one frame the table's runtime answers for itself.
+   *
+   * Sent as the frame rather than as a message stringified here, because the
+   * table hands that exact string to its runtime and the runtime compares what
+   * arrives against it byte for byte. A beat that misses by a character is
+   * still understood — the object parses it like any other message — but it
+   * wakes the object to do so, once a second, which is precisely what
+   * hibernating the table was for.
+   */
+  function beat(now: number): void {
+    lastSpokeMs = now;
+    socket.send(HEARTBEAT_FRAME);
+  }
+
   /** Whether this input is news, and whether it is news the interval allows yet. */
   function worthSending(input: Input, now: number): boolean {
     if (lastSent === null) {
@@ -142,7 +158,7 @@ export function joinTable(tableId: string, events: TableEvents): TableSocket {
     if (now - lastSpokeMs < BEAT_DUE_MS) {
       return;
     }
-    speak({ kind: 'alive' }, now);
+    beat(now);
   }, HEARTBEAT_INTERVAL_MS);
 
   socket.addEventListener('message', (event: MessageEvent) => {

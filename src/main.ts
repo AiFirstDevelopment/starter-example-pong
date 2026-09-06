@@ -16,7 +16,7 @@ import { createControls } from './input';
 import { joinTable, type TableSocket } from './net/table';
 import { FIXED_DT_MS, SNAPSHOT_INTERVAL_MS, generateTableId } from './net/protocol';
 import { interpolate, render } from './render';
-import { atTable, readSession, singlePlayer, tableLink, type Session } from './session';
+import { atTable, choosing, readSession, singlePlayer, tableLink, type Session } from './session';
 import { browserTargets, shareLink, shareNote } from './share';
 import { sessionStatusText } from './status';
 import { readSeed } from './game/rng';
@@ -64,10 +64,11 @@ const playerLabel = element('player-label');
 const cpuLabel = element('cpu-label');
 const status = element('status');
 const muteButton = element<HTMLButtonElement>('mute');
-const chooser = element<HTMLFormElement>('choose');
+const chooser = element('choose');
 const singleButton = element<HTMLButtonElement>('play-single');
 const createButton = element<HTMLButtonElement>('create-table');
-const tableIdInput = element<HTMLInputElement>('table-id');
+const recover = element('recover');
+const recoverAction = element<HTMLButtonElement>('recover-action');
 const invite = element('invite');
 const inviteUrl = element('invite-url');
 const inviteShare = element<HTMLButtonElement>('invite-share');
@@ -123,6 +124,9 @@ function showStatus(): void {
   // so — so it is written here rather than from the eight other places the line
   // is, where one of them would sooner or later be forgotten.
   showInvite();
+  // And the way on belongs to the same moment as the two lines that are a dead
+  // end, for the same reason.
+  showRecover();
 }
 
 /** Whether this page is at a table with nobody on the other paddle. */
@@ -159,6 +163,44 @@ function showInvite(): void {
 }
 
 /**
+ * The dead end this page is on, if it is on one.
+ *
+ * Two of them, and they are not the same dead end. A game that is full is one
+ * this player can do nothing about, and what they wanted was a game — so they
+ * are offered one of their own, ready to send (AC4). A connection that has gone
+ * is not a statement about any particular game, so it goes back to the question
+ * (AC5). Everything else here is a screen with something on it.
+ */
+function deadEnd(): 'refused' | 'lost' | null {
+  if (session.mode !== 'table') {
+    return null;
+  }
+  if (session.connection === 'refused' || session.connection === 'lost') {
+    return session.connection;
+  }
+  return null;
+}
+
+/**
+ * The way on from a dead end, while the page is on one (AC4, AC5).
+ *
+ * Guarded like `showInvite` and for the same reason: this is written on every
+ * snapshot. One control rather than two, because only ever one of them can be
+ * offered and a hidden second button is a thing to keep in step for nothing.
+ */
+function showRecover(): void {
+  const stuck = deadEnd();
+  const label =
+    stuck === 'refused' ? 'Start a game of your own' : stuck === 'lost' ? 'Start again' : '';
+  if (recoverAction.textContent !== label) {
+    recoverAction.textContent = label;
+  }
+  if (recover.hidden === (label !== '')) {
+    recover.hidden = label === '';
+  }
+}
+
+/**
  * Who is on each end of the scoreboard.
  *
  * At a table there is no computer, and which paddle is this player's is a thing
@@ -168,6 +210,11 @@ function showInvite(): void {
  */
 function showLabels(): void {
   if (session.mode !== 'table') {
+    // The names the page ships with, which is what a one-player game has and
+    // what the chooser has — including a page that has just come back to the
+    // chooser from a table, where the two ends were You and Opponent.
+    playerLabel.textContent = 'Player';
+    cpuLabel.textContent = 'Computer';
     return;
   }
   if (session.slot === null) {
@@ -287,6 +334,15 @@ function frame(now: number): void {
  */
 let started = false;
 
+/**
+ * How to stop the frame loop a table is running, while one is running.
+ *
+ * A `requestAnimationFrame` loop is stopped by not asking for the next frame,
+ * and only the loop itself can decline to — so the loop hands out the way to
+ * tell it to. `null` when no table is running (AC4, AC5).
+ */
+let stopTableFrames: (() => void) | null = null;
+
 function startSinglePlayer(): void {
   if (started) {
     return;
@@ -368,7 +424,16 @@ function startTable(tableId: string): void {
     },
   });
 
+  /** Set by `leaveTable`: the next frame is the last, and it does not draw. */
+  let stopped = false;
+  stopTableFrames = () => {
+    stopped = true;
+  };
+
   function tableFrame(now: number): void {
+    if (stopped) {
+      return;
+    }
     const dtMs = Math.min(now - (lastFrameMs ?? now), MAX_FRAME_MS);
     lastFrameMs = now;
 
@@ -412,6 +477,65 @@ function hideChooser(): void {
   chooser.hidden = true;
 }
 
+/**
+ * Leave the table this page is at, and mean it.
+ *
+ * A control that only unhid the chooser would be a control that does nothing:
+ * the socket would still be open and still holding a seat, the frame loop would
+ * still be drawing that table's court over whatever was chosen next, and
+ * `started` would still be refusing to start anything at all. So all three go —
+ * the loop, the socket, and the latch that says a game is running (AC4, AC5).
+ */
+function leaveTable(): void {
+  stopTableFrames?.();
+  stopTableFrames = null;
+  // `close()` on the client marks the socket closed before closing it, so the
+  // close this causes is not reported back as a connection that was lost.
+  table?.close();
+  table = null;
+  started = false;
+}
+
+/**
+ * Back to the question, from a screen that was an answer (AC5).
+ *
+ * The address bar is put back too. It still names the game just left, and a
+ * page reloaded there — which on a phone is what a backgrounded tab does by
+ * itself — would walk straight back into the dead end this is the way out of.
+ */
+function returnToChooser(): void {
+  session = choosing();
+  state = createState(readSeed(''));
+  previousState = state;
+  previousFrameMs = null;
+  accumulator = 0;
+  window.history.replaceState(null, '', window.location.pathname);
+  chooser.hidden = false;
+  showLabels();
+  showScore();
+  showStatus();
+  // The court the table left behind is not this page's any more; draw the still
+  // one the chooser is shown over, rather than leaving the last frame of
+  // somebody else's game on screen.
+  render(context, state);
+}
+
+recoverAction.addEventListener('click', () => {
+  // The click is a gesture like any other, and the game it leads to may want
+  // to make a sound before the player has pressed anything.
+  audio.unlock();
+  const stuck = deadEnd();
+  if (stuck === null) {
+    return;
+  }
+  leaveTable();
+  if (stuck === 'refused') {
+    startSharedGame();
+    return;
+  }
+  returnToChooser();
+});
+
 singleButton.addEventListener('click', () => {
   // The click that chooses is also the gesture a browser wants before it will
   // make a sound, and the player may never press a key.
@@ -420,18 +544,14 @@ singleButton.addEventListener('click', () => {
 });
 
 /**
- * A table nobody had to agree on first (AC5).
+ * A game nobody had to agree an id for (AC2).
  *
  * The id is minted here and joined immediately, and minting it claims nothing:
- * the first two sockets take the table exactly as they do for an id typed into
- * the field beside this button. What the player gets that they did not have
- * before is a URL to send, which appears the moment the table says they are
- * waiting.
+ * the first two sockets take the table, whoever they belong to. What the player
+ * is shown is never the id — it is a URL to send, which appears the moment the
+ * table says they are waiting, and the id is only ever the middle of it.
  */
-createButton.addEventListener('click', () => {
-  // The click that chooses is the gesture a browser wants before it will make a
-  // sound, exactly as it is for the button beside this one.
-  audio.unlock();
+function startSharedGame(): void {
   const tableId = generateTableId();
   session = atTable(tableId);
   startTable(tableId);
@@ -452,17 +572,13 @@ createButton.addEventListener('click', () => {
   // refuse it — a document whose origin is not one `replaceState` will accept —
   // costs the address bar rather than the button.
   window.history.replaceState(null, '', tableLink(window.location, tableId));
-});
+}
 
-chooser.addEventListener('submit', (event) => {
-  event.preventDefault();
-  const chosen = readSession(`?table=${encodeURIComponent(tableIdInput.value)}`);
-  if (chosen.mode !== 'table' || chosen.tableId === null) {
-    return;
-  }
+createButton.addEventListener('click', () => {
+  // The click that chooses is the gesture a browser wants before it will make a
+  // sound, exactly as it is for the button beside this one.
   audio.unlock();
-  session = chosen;
-  startTable(chosen.tableId);
+  startSharedGame();
 });
 
 /* --------------------------------------------------------- sending the link */

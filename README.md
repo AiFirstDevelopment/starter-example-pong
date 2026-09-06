@@ -5,13 +5,13 @@ can happen to the ball each make their own sound: a paddle strike, a wall
 strike, and the ball leaving the court are told apart by ear without looking at
 the screen.
 
-The page opens by asking which game you want. **Single player** gives you the
-left paddle and the computer the right one, exactly as it always has. **Create a
-table** makes one on the spot and shows you a link to send to whoever you want
-to play; the first person to open it takes the other paddle. **A table id** is
-the same rendezvous by hand: a string two people agree between themselves —
-`Johnny-13224`, or anything else unlikely enough — and the first two people to
-type it play each other at it.
+The page opens by asking which game you want, and there are two answers.
+**Single player** gives you the left paddle and the computer the right one,
+exactly as it always has. **Play with a friend** makes a game on the spot and
+shows you a link to send to whoever you want to play; the first person to open
+it takes the other paddle. There is nothing to type and nothing to agree
+beforehand: the rendezvous behind the link has an id, but it is plumbing and the
+page never shows it to you.
 
 ## Playing
 
@@ -49,27 +49,26 @@ the game.
 
 ## Playing somebody else
 
-Either **create a table** or agree an id. Creating one mints an id of an
-adjective, an animal and three digits — `mute-harrier-553` — and shows you the
-whole URL that joins it, with a button that hands it to the platform's share
-sheet or, failing that, the clipboard. Where the browser can do neither, the URL
-is still on screen to select and copy by hand, and the page says so rather than
-letting the button do nothing. The words are why it is not random characters:
-the link is for sending, and the id itself is for reading down a phone line into
-the field beside the button that minted it. Agreeing an id instead works exactly
-as it always did: both people type the same string into the field.
+**Play with a friend** mints an id of an adjective, an animal and three digits —
+`mute-harrier-553` — and shows you the whole URL that joins it, with a button
+that hands it to the platform's share sheet or, failing that, the clipboard.
+Where the browser can do neither, the URL is still on screen to select and copy
+by hand, and the page says so rather than letting the button do nothing. The
+words are why it is not random characters: a link built of them survives being
+read out, retyped or mangled by a chat client in a way that `k7m-q2x-9fp` does
+not.
 
 The first to arrive gets the left paddle, the second the right, and the
 scoreboard tells each of them which is theirs. A third person opening the same
-link is turned away with a message saying the table is in use; the two playing
-are not interrupted.
+link is told the game already has two players, and offered a game of their own
+to share instead; the two playing are not interrupted. A player whose connection
+goes is offered the way back to the opening question, rather than being left on
+a screen only a reload escapes.
 
 There is no lobby and no matchmaking, and minting an id does not reserve it: the
-first two sockets take the table, generated id or typed one. An id is a
-rendezvous string, and two pairs who pick the same one collide — which is why a
-generated one is drawn from 1150 adjectives, 317 animals and 900 numbers, 328
-million in all, and why an id you agree out loud should be something long enough
-that nobody else will land on it.
+first two sockets take the table. An id is a rendezvous string, and two games
+minted onto the same one would collide — which is why one is drawn from 1150
+adjectives, 317 animals and 900 numbers, 328 million in all.
 
 The words come from `unique-names-generator`; the corpus does not. The package's
 list is general purpose, and a general-purpose list reaches `naked-beaver-417`
@@ -128,10 +127,10 @@ reproducing a rally, and what the replay test relies on. Without the parameter
 the seed comes from the clock, so every visit differs. A seed means nothing at a
 table, where the server holds the generator.
 
-`?table=Johnny-13224` goes straight to that table, which is what makes a table
-id something two people can send each other rather than only say out loud. It is
-also what **Create a table** hands you: the link shown while you wait is this
-parameter with the id the page generated.
+`?table=mute-harrier-553` goes straight to that table, which is what makes a
+game something one person can send another. It is what **Play with a friend**
+hands you: the link shown while you wait is this parameter with the id the page
+minted, and it is the only place a player ever meets that id.
 
 ## Deploying
 
@@ -180,15 +179,24 @@ Pages gives every push without admitting the rest of `pages.dev`. **Deploying
 the page anywhere else means adding that origin here**, or the Worker will
 refuse every player on it.
 
-Neither check does anything about a table that has already been opened, and one
-holds a Durable Object resident for as long as somebody holds a socket to it. So
-a seat is given back after `LIVENESS_TIMEOUT_MS` — ninety seconds — of hearing
+Neither check does anything about a table that has already been opened. So a
+seat is given back after `LIVENESS_TIMEOUT_MS` — ninety seconds — of hearing
 nothing at all from the browser behind it. A player who has simply stopped moving
 is not silent: their browser beats once a second when it has nothing else to say,
 which is what separates a parked paddle from a killed tab, a closed laptop or a
-cut network. It does not bound somebody who means it — a script that answers the
-heartbeat keeps its table — and making a held table cheap is what WebSocket
-hibernation would be for.
+cut network.
+
+That does not bound somebody who means it — a script that answers the heartbeat
+keeps its table — so a held table is made cheap instead, through WebSocket
+hibernation. Sockets are accepted with `state.acceptWebSocket` and carry the
+paddle they hold as a tag; the heartbeat is answered by the runtime itself
+through `setWebSocketAutoResponse`, without waking the object; and the liveness
+deadline is an alarm rather than a timer, because a pending timer is one of the
+things that keeps an object resident. So a table with one player waiting at it
+can be evicted entirely and brought back by the first thing that needs it. A
+table with two people at it stays resident and should: it is simulating a rally
+at 120 Hz. The one thing an eviction costs is the game itself — a table brought
+back is at 0-0 — which is the same bargain the idle timeout already struck.
 
 ## Tests
 
@@ -203,7 +211,10 @@ types: `unit` is `tests/unit/`, the browser's code under the root `tsconfig.json
 and `worker` is `worker/tests/`, which drives the Durable Object and its entry
 against fake bindings under `worker/tsconfig.json` — the only place the Workers
 types exist. That second project is where the door checks can be shown to happen
-*before* a table is addressed, which no test outside the Worker can see.
+*before* a table is addressed, which no test outside the Worker can see — and
+where the table is evicted outright, by putting a second object over the same
+state, which is the only way to show that a seat and its deadline survive
+hibernation.
 
 The Playwright suite builds the app and drives the built bundle through
 `vite preview`, pressing real keys. Two boundaries are substituted: the clock

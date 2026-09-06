@@ -1,19 +1,42 @@
 /**
  * The table: one Durable Object per table id, holding one game of Pong.
  *
- * The id *is* the rendezvous. `idFromName(tableId)` sends everyone who typed the
- * same string to the same object, so there is no registry to keep and no
- * matchmaking to do — which is exactly what the user asked for, collisions
- * included.
+ * The id *is* the rendezvous. `idFromName(tableId)` sends everyone whose link
+ * carries the same string to the same object, so there is no registry to keep
+ * and no matchmaking to do — which is exactly what the user asked for,
+ * collisions included.
  *
  * The object owns the game. It runs the same fixed-timestep loop the browser
  * runs at home, over the same `step()` imported from `src/game/`, so the server
  * and the client cannot drift apart in the rules. What the browsers get is
  * snapshots; the score and the ball are never theirs to decide.
+ *
+ * **It hibernates while it waits.** A Durable Object is billed for the time it
+ * is resident, and a table with one player at it has nothing to compute: the
+ * ball does not move until both paddles are held. So the sockets are accepted
+ * through `state.acceptWebSocket` rather than `accept()`, the runtime answers
+ * the heartbeat by itself through `setWebSocketAutoResponse`, and the liveness
+ * deadline is an alarm rather than a timer — which is what lets the runtime
+ * evict the object entirely between one arrival and the next, and bring it back
+ * on the first thing that actually needs it.
+ *
+ * Everything an evicted object has to remember therefore lives outside its
+ * fields: which paddle a socket holds is a **tag** on that socket, when it was
+ * seated is its **attachment**, when it last spoke is the runtime's own
+ * auto-response timestamp, and the deadline is the alarm. The fields below are
+ * a resident object's conveniences, and every one of them is either rebuilt or
+ * harmlessly empty after a revival.
+ *
+ * The one thing that does not survive is the game itself, which is the same
+ * bargain the idle timeout already struck: an evicted table comes back at 0-0.
+ * A table with two people at it is never evicted — the loop is running, which
+ * is a pending timer — so this can only reach a game whose second player left.
  */
 
 import {
   FIXED_DT_MS,
+  HEARTBEAT_FRAME,
+  HEARTBEAT_REPLY,
   IDLE_TIMEOUT_MS,
   LIVENESS_TIMEOUT_MS,
   REFUSED_CLOSE_CODE,
@@ -69,26 +92,75 @@ function readTimeout(configured: string | undefined, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
+/** The two paddles, in the order they are handed out. */
+const SLOTS: readonly Slot[] = ['left', 'right'];
+
+/**
+ * What a seated socket carries with it across an eviction.
+ *
+ * Only the moment it sat down, and only because nothing else can supply it: an
+ * object woken by an alarm has no memory of anybody arriving, and a socket that
+ * has not beaten yet has no auto-response timestamp either. Without this floor
+ * the first alarm after a revival would find no evidence of life for a player
+ * who sat down a second ago and take their seat away.
+ */
+interface Seated {
+  seatedMs: number;
+}
+
+/** When this socket sat down, or 0 if it never did. */
+function seatedMs(socket: WebSocket): number {
+  const carried = socket.deserializeAttachment() as Seated | null;
+  return typeof carried?.seatedMs === 'number' ? carried.seatedMs : 0;
+}
+
 export class Table {
-  /** The sockets holding each paddle. At most two, and at most one per paddle. */
-  private readonly seats = new Map<Slot, WebSocket>();
+  private readonly state: DurableObjectState;
   /** What each player last asked for. A player who says nothing keeps asking for it. */
   private readonly inputs = new Map<Slot, Input>();
-  /** When each seat was last heard from. Silence past the timeout frees it. */
+  /**
+   * When each seat was last heard from, as far as *this* instance knows.
+   *
+   * A hint rather than the record. The record is spread across the runtime — the
+   * auto-response timestamp of each socket, and the moment it sat down — because
+   * an evicted object remembers nothing; see `lastHeardMs`, which is the answer
+   * all three go into. This map is the one of the three that a real message
+   * updates, and it is empty on a revived object, which is correct: a message
+   * this object never saw is not a message it can vouch for.
+   */
   private readonly heardMs = new Map<Slot, number>();
+  /**
+   * Sockets that have already given their seat up.
+   *
+   * The runtime goes on listing a socket among `getWebSockets()` while its close
+   * is in flight, and goes on listing one that errored while its browser end can
+   * still speak. Neither holds a seat any more, and a table that thought
+   * otherwise would refuse the next arrival a paddle that is free. Held in
+   * memory only, which is all it needs to be: the inconsistency it covers lasts
+   * as long as this instance does, and an evicted one comes back to a runtime
+   * that has finished forgetting.
+   */
+  private readonly departed = new WeakSet<WebSocket>();
   private game: GameState;
   private loop: ReturnType<typeof setInterval> | null = null;
   private idle: ReturnType<typeof setTimeout> | null = null;
-  private silence: ReturnType<typeof setTimeout> | null = null;
   private lastTickMs = 0;
   private accumulator = 0;
   private readonly idleTimeoutMs: number;
   private readonly livenessTimeoutMs: number;
 
-  constructor(_state: DurableObjectState, env: Env) {
+  constructor(state: DurableObjectState, env: Env) {
+    this.state = state;
     this.idleTimeoutMs = readTimeout(env.IDLE_TIMEOUT_MS, IDLE_TIMEOUT_MS);
     this.livenessTimeoutMs = readTimeout(env.LIVENESS_TIMEOUT_MS, LIVENESS_TIMEOUT_MS);
     this.game = createState(Date.now() | 0);
+    // The heartbeat is answered by the runtime, not by this object: a beat that
+    // woke the table once a second per socket would keep resident exactly the
+    // table this is all for — the one with a single player waiting at it. Set
+    // here, so a revived object re-registers it as it comes back.
+    this.state.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair(HEARTBEAT_FRAME, HEARTBEAT_REPLY),
+    );
   }
 
   fetch(request: Request): Response {
@@ -99,9 +171,8 @@ export class Table {
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
-    server.accept();
 
-    const slot = assignSlot(this.seats.keys());
+    const slot = assignSlot(this.seated());
     if (slot === null) {
       // Both paddles are taken. The refusal is a message and then a close, and
       // it happens on this socket alone: the two already playing are not
@@ -109,53 +180,141 @@ export class Table {
       //
       // It is told rather than refused at the handshake because a browser is
       // shown a failed handshake as an anonymous error — no status, no body —
-      // and AC4 asks for a message that says the table is in use.
+      // and AC4 asks for a message that says the game is full.
+      //
+      // Accepted with no tag at all, which is what says it holds no seat: it is
+      // in `getWebSockets()` for the moment it takes to close, and a socket
+      // without a paddle's tag can neither be found by one nor free one.
+      this.state.acceptWebSocket(server);
       send(server, { kind: 'refused' });
       server.close(REFUSED_CLOSE_CODE, 'table in use');
       return new Response(null, { status: 101, webSocket: client });
     }
 
+    // The tag is the seat, and it is on the socket rather than in a field
+    // because a field does not survive the object being evicted while somebody
+    // waits — which is the whole point of accepting it this way.
+    this.state.acceptWebSocket(server, [slot]);
+    server.serializeAttachment({ seatedMs: Date.now() } satisfies Seated);
     this.seat(slot, server);
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  /**
+   * A browser has said something.
+   *
+   * The runtime calls this rather than a listener registered when the socket was
+   * accepted, because there is no listener left to call after an eviction — and
+   * so the seat this socket holds is read back off it rather than closed over.
+   */
+  webSocketMessage(socket: WebSocket, raw: string | ArrayBuffer): void {
+    const slot = this.slotOf(socket);
+    if (slot === null) {
+      // A socket that was turned away at the door, still talking. It holds no
+      // paddle and nothing it says is about one.
+      return;
+    }
+    const message = parseClientMessage(raw);
+    if (message === null) {
+      return;
+    }
+    // Whatever the browser said, saying it is the sign of life — and a player
+    // who has stopped moving says nothing else at all. The beat itself never
+    // reaches here: the runtime answers it, and its timestamp is the sign of
+    // life for a socket that has nothing else to say.
+    this.markAlive(slot, socket);
+    if (message.kind === 'input') {
+      this.setInput(slot, socket, message.input);
+      return;
+    }
+    if (message.kind === 'alive') {
+      return;
+    }
+    this.rematch(slot, socket);
+  }
+
+  /**
+   * A browser has gone. Its paddle is not its own any more.
+   *
+   * The code and the reason are the runtime's to hand over and this table's to
+   * ignore: a seat comes back whether the browser said goodbye politely, was
+   * hung up on for silence, or simply vanished.
+   */
+  webSocketClose(socket: WebSocket, _code: number, _reason: string, _wasClean: boolean): void {
+    this.leave(socket);
+  }
+
+  /**
+   * A socket has broken. Same answer as a close: the browser is not coming back
+   * for this game, and holding its paddle would lock the table.
+   */
+  webSocketError(socket: WebSocket, _error: unknown): void {
+    this.leave(socket);
+  }
+
+  /** The liveness deadline has come round. */
+  alarm(): void {
+    this.dropSilent();
+  }
+
+  private leave(socket: WebSocket): void {
+    const slot = this.slotOf(socket);
+    if (slot === null) {
+      return;
+    }
+    this.vacate(slot, socket);
+  }
+
+  /** Which paddle this socket holds, off the tag it was accepted with. */
+  private slotOf(socket: WebSocket): Slot | null {
+    for (const tag of this.state.getTags(socket)) {
+      if (tag === 'left' || tag === 'right') {
+        return tag;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The socket holding `slot`, or `undefined` when the paddle is free.
+   *
+   * Asked of the runtime rather than of a field, because the runtime is the one
+   * thing that still knows after an eviction. Two of its answers are not seats:
+   * a socket whose seat has already been given up (see `departed`), and one that
+   * is no longer open — a close in flight is still listed, and a paddle is not
+   * held by a connection that is on its way out.
+   */
+  private socketAt(slot: Slot): WebSocket | undefined {
+    for (const socket of this.state.getWebSockets(slot)) {
+      if (this.departed.has(socket) || socket.readyState !== WebSocket.READY_STATE_OPEN) {
+        continue;
+      }
+      return socket;
+    }
+    return undefined;
+  }
+
+  /** The paddles that are held, which is what an arrival is assigned around. */
+  private seated(): Slot[] {
+    return SLOTS.filter((slot) => this.socketAt(slot) !== undefined);
+  }
+
   /** Put an arriving player on `slot` and tell both ends where they stand. */
   private seat(slot: Slot, socket: WebSocket): void {
-    if (this.seats.size === 0) {
+    const seatedNow = this.seated().length;
+    if (seatedNow === 1) {
+      // This socket is the one: the table was empty a moment ago.
       this.cancelIdleTimer();
     }
 
-    this.seats.set(slot, socket);
     this.inputs.set(slot, NO_INPUT);
     // Arriving is the first sign of life. The browser's heartbeat carries it on.
     this.heardMs.set(slot, Date.now());
     this.scheduleSilenceCheck();
 
-    socket.addEventListener('message', (event: MessageEvent) => {
-      const message = parseClientMessage(event.data);
-      if (message === null) {
-        return;
-      }
-      // Whatever the browser said, saying it is the sign of life — and a player
-      // who has stopped moving says nothing else at all.
-      this.markAlive(slot, socket);
-      if (message.kind === 'input') {
-        this.inputs.set(slot, message.input);
-        return;
-      }
-      if (message.kind === 'alive') {
-        return;
-      }
-      this.rematch(slot, socket);
-    });
-    // A socket that errors is a socket that has gone: the browser is not coming
-    // back for this game, and holding its paddle would lock the table.
-    socket.addEventListener('close', () => this.vacate(slot, socket));
-    socket.addEventListener('error', () => this.vacate(slot, socket));
-
     send(socket, { kind: 'welcome', slot });
-    send(socket, { kind: 'opponent', present: this.seats.size === 2 });
-    if (this.seats.size === 2) {
+    send(socket, { kind: 'opponent', present: seatedNow === 2 });
+    if (seatedNow === 2) {
       this.tell(other(slot), { kind: 'opponent', present: true });
       // Two players is what starts a game. A game already in progress — one
       // whose player left and whose seat this is — is picked up where it was
@@ -182,10 +341,10 @@ export class Table {
    * over rather than resume.
    */
   private vacate(slot: Slot, socket: WebSocket): void {
-    if (this.seats.get(slot) !== socket) {
+    if (!this.stillTheirs(slot, socket)) {
       return;
     }
-    this.seats.delete(slot);
+    this.departed.add(socket);
     this.inputs.delete(slot);
     this.heardMs.delete(slot);
     this.tell(other(slot), { kind: 'opponent', present: false });
@@ -195,16 +354,52 @@ export class Table {
     // thirty times a second to nobody who needs it (AC3).
     this.stopLoop();
     // Whoever is left decides when the table next needs looking at, and a table
-    // nobody is at needs no timer at all.
+    // nobody is at needs no deadline at all.
     this.scheduleSilenceCheck();
 
-    if (this.seats.size === 0) {
+    if (this.seated().length === 0) {
       this.startIdleTimer();
       return;
     }
     // The player still here gets one last court, so what they are looking at is
     // where the game stopped rather than the frame before it did.
     this.tell(other(slot), { kind: 'snapshot', state: this.game, events: [] });
+  }
+
+  /**
+   * Whether this socket is the one giving `slot` up.
+   *
+   * Deliberately weaker than `socketAt(slot) === socket`, which is the check
+   * everything a socket *asks for* is measured against. A socket being vacated
+   * is, by construction, on its way out: its close is in flight, so `socketAt`
+   * has already stopped counting it, and the strict check would decline to free
+   * the very seat it is being told about. What must not happen is a socket
+   * freeing a seat that has since been handed to somebody else — so the answer
+   * is no once the seat has been given up, and no once anybody else holds it.
+   */
+  private stillTheirs(slot: Slot, socket: WebSocket): boolean {
+    if (this.departed.has(socket)) {
+      return false;
+    }
+    const holder = this.socketAt(slot);
+    return holder === undefined || holder === socket;
+  }
+
+  /**
+   * Drive a paddle, if this socket is the one holding it.
+   *
+   * The same check `markAlive` and `rematch` make, and here for the same reason:
+   * a seat is freed by a close *or an error*, and an errored socket may still be
+   * able to speak. Without this, a browser whose seat was handed to the next
+   * arrival goes on steering that paddle — the new occupant's paddle — for as
+   * long as its connection survives, which is somebody else's game being played
+   * by somebody else's hand.
+   */
+  private setInput(slot: Slot, socket: WebSocket, input: Input): void {
+    if (this.socketAt(slot) !== socket) {
+      return;
+    }
+    this.inputs.set(slot, input);
   }
 
   /**
@@ -224,7 +419,7 @@ export class Table {
    * a rally should not be able to ask for a broadcast to both browsers.
    */
   private rematch(slot: Slot, socket: WebSocket): void {
-    if (this.seats.get(slot) !== socket) {
+    if (this.socketAt(slot) !== socket) {
       return;
     }
     const started = startGame(this.game);
@@ -304,52 +499,77 @@ export class Table {
    * — must not be able to hold somebody else's deadline open.
    */
   private markAlive(slot: Slot, socket: WebSocket): void {
-    if (this.seats.get(slot) !== socket) {
+    if (this.socketAt(slot) !== socket) {
       return;
     }
     this.heardMs.set(slot, Date.now());
   }
 
   /**
-   * Arm one timer, for whichever seat falls silent first.
+   * When this seat was last heard from, out of everything that could know.
    *
-   * One timer for the table rather than one per socket, and never reset while a
-   * player is talking: a stamp moved forward simply makes this fire early, find
-   * nobody silent, and arm itself again. Nothing is armed when nobody is seated,
-   * because a pending timer is one of the things that keeps a Durable Object
-   * resident — which is the bill this timeout exists to stop.
+   * Three sources, because no one of them survives everything. The map is what
+   * a real message wrote and is gone the moment the object is evicted. The
+   * runtime's auto-response timestamp is what the heartbeat wrote *without*
+   * waking the object, and is the only sign of life an evicted table has — but
+   * it is `null` until the first beat lands. And the attachment says when the
+   * socket sat down, which is the floor under both: a player seated a second
+   * before an alarm fires has been heard from, and neither of the other two can
+   * say so. The most recent of the three is the answer.
+   */
+  private lastHeardMs(slot: Slot, socket: WebSocket): number {
+    const remembered = this.heardMs.get(slot) ?? 0;
+    const answered = this.state.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0;
+    return Math.max(remembered, answered, seatedMs(socket));
+  }
+
+  /**
+   * Set one deadline, for whichever seat falls silent first.
+   *
+   * An alarm rather than a timer, and that is the whole difference hibernation
+   * makes here: a pending `setTimeout` is one of the things that keeps a Durable
+   * Object resident, so the timer that existed to stop an abandoned table being
+   * billed was itself holding every waiting table open. An alarm is kept by the
+   * runtime, survives the object being evicted, and brings it back only when the
+   * deadline actually arrives.
+   *
+   * One deadline for the table rather than one per socket, and never pushed back
+   * while a player is talking: a stamp moved forward simply makes this fire
+   * early, find nobody silent, and set itself again. Nothing is armed when
+   * nobody is seated.
    */
   private scheduleSilenceCheck(): void {
-    this.cancelSilenceCheck();
-
     let earliest: number | null = null;
-    for (const heard of this.heardMs.values()) {
-      const deadline = heard + this.livenessTimeoutMs;
+    for (const slot of SLOTS) {
+      const socket = this.socketAt(slot);
+      if (socket === undefined) {
+        continue;
+      }
+      const deadline = this.lastHeardMs(slot, socket) + this.livenessTimeoutMs;
       if (earliest === null || deadline < earliest) {
         earliest = deadline;
       }
     }
-    if (earliest === null) {
-      return;
-    }
-    this.silence = setTimeout(() => this.dropSilent(), Math.max(0, earliest - Date.now()));
-  }
-
-  private cancelSilenceCheck(): void {
-    if (this.silence !== null) {
-      clearTimeout(this.silence);
-      this.silence = null;
-    }
+    // Not awaited: `fetch` answers a handshake synchronously, and a seat is
+    // taken inside it. `waitUntil` is what keeps the write attached to this
+    // invocation rather than leaving a promise nobody is holding.
+    this.state.waitUntil(
+      earliest === null
+        ? this.state.storage.deleteAlarm()
+        : this.state.storage.setAlarm(earliest),
+    );
   }
 
   /**
    * Take back the seat of anybody who has not been heard from in the timeout.
    *
-   * The socket is closed *and* the seat freed here, rather than closing and
-   * waiting for the close event to do it: a connection whose other end has gone
-   * may never deliver one, which is the whole reason this timer exists. `vacate`
-   * ignores a seat that is not this socket's, so doing both costs nothing if the
-   * event does arrive.
+   * The seat is freed *and* the socket closed here, rather than closing and
+   * waiting for the close to do it: a connection whose other end has gone may
+   * never deliver one, which is the whole reason this deadline exists. In that
+   * order, because a socket that has begun closing no longer counts as holding
+   * the paddle — closing first would leave `vacate` with nothing it recognised.
+   * `vacate` ignores a seat that is not this socket's, so the close that does
+   * arrive later costs nothing.
    *
    * This does not stop somebody who means it. A script that holds a socket open
    * and answers the heartbeat keeps its table, and the rate limit at the door is
@@ -357,14 +577,17 @@ export class Table {
    * — a killed tab, a closed laptop — which is the common case.
    */
   private dropSilent(): void {
-    this.silence = null;
     const now = Date.now();
-    for (const [slot, socket] of [...this.seats]) {
-      if (now - (this.heardMs.get(slot) ?? now) < this.livenessTimeoutMs) {
+    for (const slot of SLOTS) {
+      const socket = this.socketAt(slot);
+      if (socket === undefined) {
         continue;
       }
-      hangUp(socket);
+      if (now - this.lastHeardMs(slot, socket) < this.livenessTimeoutMs) {
+        continue;
+      }
       this.vacate(slot, socket);
+      hangUp(socket);
     }
     this.scheduleSilenceCheck();
   }
@@ -372,10 +595,17 @@ export class Table {
   /**
    * The last player has gone: start the clock on throwing the game away.
    *
-   * This timer is the only thing that discards a game. It does not need a
-   * belt-and-braces check on the way back in: an object evicted while nobody
-   * was here loses the game with it — the table keeps nothing in storage — so a
-   * re-created one is a fresh game whether the timer ran or not.
+   * This timer is the only thing that *deliberately* discards a game. It does
+   * not need a belt-and-braces check on the way back in: an object evicted while
+   * nobody was here loses the game with it — the table keeps nothing in storage
+   * — so a re-created one is a fresh game whether the timer ran or not.
+   *
+   * Still a `setTimeout` where the liveness deadline became an alarm, and on
+   * purpose. A pending timer is what keeps this object resident, and an empty
+   * table is exactly where being resident is worth the minute it costs: it is
+   * what lets a player who dropped out come straight back to the game they were
+   * in. There is only one alarm per object in any case, and the liveness
+   * deadline — which has sockets to answer for — is the one that needs it.
    */
   private startIdleTimer(): void {
     this.cancelIdleTimer();
@@ -393,15 +623,15 @@ export class Table {
   }
 
   private tell(slot: Slot, message: ServerMessage): void {
-    const socket = this.seats.get(slot);
+    const socket = this.socketAt(slot);
     if (socket !== undefined) {
       send(socket, message);
     }
   }
 
   private broadcast(message: ServerMessage): void {
-    for (const socket of this.seats.values()) {
-      send(socket, message);
+    for (const slot of SLOTS) {
+      this.tell(slot, message);
     }
   }
 }

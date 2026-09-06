@@ -120,6 +120,28 @@ describe('the corpus a table id is drawn from', () => {
     }
   });
 
+  it('AC9: pins how many words the package ships, so a bump is looked at', () => {
+    /*
+     * **This test is meant to go red on a dependency bump. Do not re-pin it
+     * without reading the words that arrived.**
+     *
+     * Every other assertion in this file is about words that are *named* — the
+     * blocklist, and the corpora measured against it. None of them can see a
+     * word `unique-names-generator` adds tomorrow: a new adjective nobody has
+     * screened passes all of them, and the first anybody hears of it is a
+     * player being handed the id it makes. The lengths are the one thing that
+     * moves when the corpus does, so they are pinned here.
+     *
+     * Red here means the package changed its corpora. The fix is to diff them
+     * against these lengths, screen whatever is new against `BLOCKED_WORDS`,
+     * and only then move these numbers — not to move the numbers first.
+     */
+    expect(adjectives.length, 'the adjectives corpus changed size: screen the new words').toBe(
+      1202,
+    );
+    expect(animals.length, 'the animals corpus changed size: screen the new words').toBe(355);
+  });
+
   it('AC4: still spans at least a hundred million ids after the cut', () => {
     // From the filtered lengths, not from a literal: the point of the criterion
     // is that a corpus shrinking past the bar fails here rather than passing

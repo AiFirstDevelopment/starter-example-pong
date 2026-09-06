@@ -27,7 +27,7 @@ const TIMEOUT_MS = 1000;
 /** What the browser's end is told when the table hangs up for silence. */
 const HUNG_UP = `${SILENT_CLOSE_CODE}:no sign of life`;
 
-let runtime: { restore: () => void };
+let runtime: ReturnType<typeof installWorkersRuntime>;
 
 beforeEach(() => {
   runtime = installWorkersRuntime();
@@ -51,7 +51,7 @@ function emptyTable(): Table {
     TABLE: undefined as unknown as DurableObjectNamespace,
     LIVENESS_TIMEOUT_MS: String(TIMEOUT_MS),
   } satisfies Env;
-  return new Table({} as DurableObjectState, env);
+  return new Table(runtime.state, env);
 }
 
 /** The kinds of message this end has been told about, in order. */
