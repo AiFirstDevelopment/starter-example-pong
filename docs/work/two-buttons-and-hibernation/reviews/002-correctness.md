@@ -1,0 +1,35 @@
+# Review 002 — correctness
+
+- **Lens:** correctness
+- **Verdict:** findings
+- **Diff range:** d853c07...HEAD (plus uncommitted working-tree changes — only docs/work/two-buttons-and-hibernation/state.json is dirty)
+
+## Findings
+
+### F1 — minor — `worker/table.ts:143`
+
+**Claim:** `departed` is the only thing that stops an errored-but-still-listed socket from being read back as a seat holder, and it is held in memory while the tag it corrects is durable — so an eviction resurrects the stale socket's claim on the paddle.
+
+**What:** `private readonly departed = new WeakSet<WebSocket>();` — every other piece of seat state was deliberately moved off the instance (tag, attachment, auto-response timestamp, alarm) precisely because a revived object keeps no fields. `departed` was not, and `vacate` never removes the tag or closes the socket on the `webSocketError` path, so the tag outlives the only correction for it.
+
+**Failure scenario:** Precondition is the runtime behaviour this code asserts at worker/table.ts:135-137 and worker/tests/support/workers.ts:27-29 — "the runtime keeps [an errored] socket, ... which is what lets a test hold a socket that can still speak after its seat has been handed on". Given that: socket A is seated on `left`; A errors, so `webSocketError` → `leave` → `vacate` adds A to `departed` but leaves A tagged `left`, open and listed. Player B arrives, `socketAt('left')` skips A (departed) and B is accepted with a second `left` tag. B now waits alone — no loop, no `setTimeout`, only an alarm — which is exactly the state AC6 makes evictable. The object is evicted and revived. `departed` is empty on the revived instance, so `socketAt('left')` iterates `getWebSockets('left') = [A, B]` and returns whichever is first with `readyState === OPEN`. If that is A: A's inputs drive B's paddle (`setInput` at line 399 passes for A), and B's own inputs are silently dropped (`socketAt('left') !== B`), as are B's `markAlive` and `rematch`. B's paddle becomes unresponsive and B's seat deadline stops being extended by B's own messages. That is the AC8 violation this work item added a guard for, reappearing across the hibernation boundary the same work item introduced. The plan's justification — "an evicted one comes back to a runtime that has finished forgetting" (docs/work/two-buttons-and-hibernation/plan.md:319-320) — is the one claim in that paragraph not listed under "Measured, not assumed", and it directly contradicts the fake harness's own model, which keeps an errored socket listed forever. The module docstring at worker/table.ts:26-28 ("every one of them is either rebuilt or harmlessly empty after a revival") is false for this field if the assertion at line 135-137 is true.
+
+**Suggested direction:** Make the correction as durable as the tag it corrects: on `vacate`, either replace the socket's attachment with a `departed: true` marker read alongside `seatedMs` (both already flow through `serializeAttachment`/`deserializeAttachment`), or close the errored socket in `vacate` so the runtime drops it. Either way `slotOf`/`socketAt` should be able to answer "who holds this paddle" from runtime state alone, which is the invariant the rest of the rewrite establishes. Failing that, the two claims — errored sockets stay listed, and an evicted object comes back to a runtime that has forgotten them — need to be measured together, since they cannot both hold for the same socket.
+
+### F2 — nit — `src/net/protocol.ts:131`
+
+**Claim:** `generateTableId`'s docstring still justifies the word-based id by the typed-id field that this change deletes.
+
+**What:** "`mute-harrier-553` is also something a player can read down a phone line into the field beside the button that minted it, which is what keeps the two ways in to a table complementary — an id of random characters would have made that field vestigial". There is no field, no second way in, and nothing to read an id into: index.html:62-66 now holds two buttons and `src/main.ts` has no submit handler. `normaliseTableId`'s docstring at line 196 ("a table id is typed by hand and agreed out loud") is stale for the same reason, as are the now-unmatched `.choose__label` and `.choose input` rules in src/style.css:180-193.
+
+**Failure scenario:** A reader following the build notes' own standard — "documentation that describes a deleted feature is a defect of the same change" (plan.md:293-294), which is why README.md was rewritten — arrives at the generator that AC1 is about and is told the id exists so a player can type it into a field that no longer exists. The next person to touch the corpus or the id shape reasons from a constraint ("must be sayable so it can be retyped") that the interface no longer imposes. The README was corrected on exactly this point; these were missed.
+
+**Suggested direction:** Rewrite the two docstrings the way README.md:52-59 was rewritten — the words earn their keep because a link built of them survives being read out or mangled in a chat client — and drop the dead `.choose__label` / `.choose input` rules.
+
+## Notes
+
+Verified by reading, plus `npx tsc --noEmit` for both projects (clean) and `npx vitest run` (17 files, 146 tests, all green — matching the build notes' count). I could not run the Playwright suite: port 4173 was already occupied by another process and the config sets `reuseExistingServer: false`, so starting a second server would have interfered with whatever is holding it. The behaviour lens covers that ground.
+
+Things I checked and found sound, in case it saves the judge time: `stillTheirs` correctly declines to free a seat that has been handed on while still freeing one whose close is in flight (all four orderings traced); `dropSilent`'s reordering of `vacate` before `hangUp` is required and correct; the three-source `lastHeardMs` covers the just-seated, evicted-and-beating, and resident-and-playing cases, and the attachment floor is genuinely load-bearing; `scheduleSilenceCheck`'s deliberate refusal to push the alarm back is safe because an early alarm finds nobody silent and re-arms; the up-to-three un-awaited alarm writes in one `dropSilent` land in issue order, so the final `deleteAlarm` wins; `seat`'s `seatedNow` arithmetic is equivalent to the pre-change `seats.size` checks; the client teardown (`stopTableFrames`, `table.close()`, `started = false`) is complete and both recovery paths re-enter cleanly with exactly one frame loop running.
+
+Two things I considered and deliberately did not report. (1) `returnToChooser` (src/main.ts:512) calls `history.replaceState` *before* unhiding the chooser, the opposite of the ordering `startSharedGame` documents at line 571-573 — a throw there would strand the page with a permanently inert recover button, but I could not construct a trigger reachable from an http origin. (2) The 0-0 score loss on a revived table is PLAN DEFECT 2, already disclosed with the decision escalated to the judge; the inline comment at worker/table.ts:319-321 ("picked up where it was left, score and all") is now conditionally false, but the module docstring at line 30-33 corrects it in the same file.

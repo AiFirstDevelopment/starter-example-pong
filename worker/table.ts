@@ -22,10 +22,17 @@
  *
  * Everything an evicted object has to remember therefore lives outside its
  * fields: which paddle a socket holds is a **tag** on that socket, when it was
- * seated is its **attachment**, when it last spoke is the runtime's own
- * auto-response timestamp, and the deadline is the alarm. The fields below are
- * a resident object's conveniences, and every one of them is either rebuilt or
- * harmlessly empty after a revival.
+ * seated — and whether it has since given the paddle up — is its **attachment**,
+ * when it last spoke is the runtime's own auto-response timestamp, and the
+ * deadline is the alarm. The fields below are a resident object's conveniences,
+ * and every one of them is either rebuilt or harmlessly empty after a revival.
+ *
+ * The departure flag is on the attachment for a reason worth stating: a tag
+ * cannot be removed, and the runtime goes on listing a socket that errored, so
+ * the flag is the *only* thing that tells a paddle's holder from the browser
+ * that used to hold it. Kept in a field it would be empty on a revived object,
+ * and the socket whose seat was handed on would steer the new occupant's paddle
+ * — which is the very thing AC8 exists to forbid.
  *
  * The one thing that does not survive is the game itself, which is the same
  * bargain the idle timeout already struck: an evicted table comes back at 0-0.
@@ -98,20 +105,62 @@ const SLOTS: readonly Slot[] = ['left', 'right'];
 /**
  * What a seated socket carries with it across an eviction.
  *
- * Only the moment it sat down, and only because nothing else can supply it: an
- * object woken by an alarm has no memory of anybody arriving, and a socket that
- * has not beaten yet has no auto-response timestamp either. Without this floor
- * the first alarm after a revival would find no evidence of life for a player
- * who sat down a second ago and take their seat away.
+ * `seatedMs` is the moment it sat down, and it is carried because nothing else
+ * can supply it: an object woken by an alarm has no memory of anybody arriving,
+ * and a socket that has not beaten yet has no auto-response timestamp either.
+ * Without this floor the first alarm after a revival would find no evidence of
+ * life for a player who sat down a second ago and take their seat away.
+ *
+ * `departed` is the same story told about the other end of a seat. A tag cannot
+ * be taken off a socket, and the runtime goes on listing one that errored, so
+ * the *only* thing separating "holds this paddle" from "used to" is this flag —
+ * and it has to be as durable as the tag it corrects. Held in a field instead,
+ * it would be empty on a revived object, and the socket whose seat was handed on
+ * would be read straight back as the holder.
  */
 interface Seated {
   seatedMs: number;
+  /** Set once this socket has given the seat up. Never unset: seats are not reused. */
+  departed?: true;
+}
+
+/** What this socket is carrying, or nothing if it never sat down. */
+function carried(socket: WebSocket): Seated | null {
+  return socket.deserializeAttachment() as Seated | null;
 }
 
 /** When this socket sat down, or 0 if it never did. */
 function seatedMs(socket: WebSocket): number {
-  const carried = socket.deserializeAttachment() as Seated | null;
-  return typeof carried?.seatedMs === 'number' ? carried.seatedMs : 0;
+  const held = carried(socket);
+  return typeof held?.seatedMs === 'number' ? held.seatedMs : 0;
+}
+
+/** Whether this socket has already given up the paddle its tag still names. */
+function hasDeparted(socket: WebSocket): boolean {
+  return carried(socket)?.departed === true;
+}
+
+/**
+ * Note that this socket no longer holds its paddle.
+ *
+ * On the attachment rather than in a set, because the tag that says which paddle
+ * is the runtime's and outlives every instance: a correction kept in memory
+ * lasts only as long as the object, and this table is built to be evicted. The
+ * seating time is carried through so `lastHeardMs` keeps its floor for the
+ * moment between vacating and the socket actually going.
+ *
+ * Guarded like `send` and `hangUp`: a socket the runtime has finished with
+ * throws here, and a throw would take down the `vacate` that frees the seat —
+ * the paddle would be stuck for a browser that has already gone. A socket the
+ * runtime has finished with is one `getWebSockets` no longer lists, so the write
+ * that failed had nothing left to correct.
+ */
+function markDeparted(socket: WebSocket): void {
+  try {
+    socket.serializeAttachment({ seatedMs: seatedMs(socket), departed: true } satisfies Seated);
+  } catch {
+    // Already gone from the runtime's list, which is the same answer.
+  }
 }
 
 export class Table {
@@ -129,18 +178,6 @@ export class Table {
    * this object never saw is not a message it can vouch for.
    */
   private readonly heardMs = new Map<Slot, number>();
-  /**
-   * Sockets that have already given their seat up.
-   *
-   * The runtime goes on listing a socket among `getWebSockets()` while its close
-   * is in flight, and goes on listing one that errored while its browser end can
-   * still speak. Neither holds a seat any more, and a table that thought
-   * otherwise would refuse the next arrival a paddle that is free. Held in
-   * memory only, which is all it needs to be: the inconsistency it covers lasts
-   * as long as this instance does, and an evicted one comes back to a runtime
-   * that has finished forgetting.
-   */
-  private readonly departed = new WeakSet<WebSocket>();
   private game: GameState;
   private loop: ReturnType<typeof setInterval> | null = null;
   private idle: ReturnType<typeof setTimeout> | null = null;
@@ -280,13 +317,15 @@ export class Table {
    *
    * Asked of the runtime rather than of a field, because the runtime is the one
    * thing that still knows after an eviction. Two of its answers are not seats:
-   * a socket whose seat has already been given up (see `departed`), and one that
-   * is no longer open — a close in flight is still listed, and a paddle is not
-   * held by a connection that is on its way out.
+   * a socket whose seat has already been given up (see `markDeparted`), and one
+   * that is no longer open — a close in flight is still listed, and a paddle is
+   * not held by a connection that is on its way out. Both are read off the
+   * socket, so this answers the same on a revived object as on the one that
+   * seated everybody.
    */
   private socketAt(slot: Slot): WebSocket | undefined {
     for (const socket of this.state.getWebSockets(slot)) {
-      if (this.departed.has(socket) || socket.readyState !== WebSocket.READY_STATE_OPEN) {
+      if (hasDeparted(socket) || socket.readyState !== WebSocket.READY_STATE_OPEN) {
         continue;
       }
       return socket;
@@ -318,7 +357,9 @@ export class Table {
       this.tell(other(slot), { kind: 'opponent', present: true });
       // Two players is what starts a game. A game already in progress — one
       // whose player left and whose seat this is — is picked up where it was
-      // left, score and all; `startGame` leaves a rally alone.
+      // left, score and all, *if this object still has it*; `startGame` leaves
+      // a rally alone. It may not: a table waiting with one player is evictable
+      // now, and an evicted one comes back at 0-0. See the module docstring.
       this.game = startGame(this.game);
       // And two players is what starts the broadcast. The player already here
       // gets the court from the loop's first tick, a thirtieth of a second away.
@@ -335,16 +376,19 @@ export class Table {
   /**
    * A player has gone. Free their paddle and tell whoever is left.
    *
-   * The game is not thrown away: it stops where it is, and the next arrival
-   * takes the free paddle and carries on with the score as it stands. Only the
-   * idle timeout discards a game, which is what makes an abandoned table start
-   * over rather than resume.
+   * The game is not thrown away *here*: it stops where it is, and the next
+   * arrival takes the free paddle and carries on with the score as it stands.
+   * Two things do discard it. The idle timeout, deliberately, which is what
+   * makes an abandoned table start over rather than resume — and an eviction,
+   * which is not deliberate at all: the game is a field and this object is now
+   * built to be evicted while somebody waits alone at it. See the module
+   * docstring; that is a known loss, not a promise this method can keep.
    */
   private vacate(slot: Slot, socket: WebSocket): void {
     if (!this.stillTheirs(slot, socket)) {
       return;
     }
-    this.departed.add(socket);
+    markDeparted(socket);
     this.inputs.delete(slot);
     this.heardMs.delete(slot);
     this.tell(other(slot), { kind: 'opponent', present: false });
@@ -378,7 +422,7 @@ export class Table {
    * is no once the seat has been given up, and no once anybody else holds it.
    */
   private stillTheirs(slot: Slot, socket: WebSocket): boolean {
-    if (this.departed.has(socket)) {
+    if (hasDeparted(socket)) {
       return false;
     }
     const holder = this.socketAt(slot);

@@ -16,7 +16,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createState } from '../../src/game/state';
 import { Table, type Env } from '../table';
-import { FakeSocket, installWorkersRuntime, messages, openSocket } from './support/workers';
+import {
+  FakeSocket,
+  installWorkersRuntime,
+  messages,
+  openSocket,
+  runtimeOwns,
+} from './support/workers';
 
 /** Long enough for the loop to tick many times over. */
 const RALLY_MS = 500;
@@ -84,6 +90,55 @@ describe('Table and a socket that no longer holds the seat it is asking about', 
     // nothing, so nothing was asked for.
     expect(leftPaddleIn(seated)).toBe(CENTRED);
     expect(leftPaddleIn(opponent)).toBe(CENTRED);
+  });
+
+  it('AC8: still leaves it where it was after the object has been evicted', () => {
+    /*
+     * The same question asked across the boundary this work item introduced.
+     * A tag cannot be taken off a socket and the runtime goes on listing one
+     * that errored, so what separates the paddle's holder from the browser that
+     * used to hold it is the departure flag — and a revived object has only what
+     * the runtime kept. Held in a field, that flag is empty here, `socketAt`
+     * hands the paddle straight back to the socket that gave it up, and the
+     * player actually sitting there is both frozen and blind.
+     */
+    const table = emptyTable();
+
+    const gone = openSocket(table);
+    gone.peer.fail();
+
+    const seated = openSocket(table);
+    expect(messages(seated)[0]?.['slot']).toBe('left');
+
+    // One player waiting alone is exactly the table AC6 makes evictable, so it
+    // is evicted: a second object over the same state, holding none of the
+    // first one's fields.
+    const revived = emptyTable();
+    runtimeOwns(revived);
+
+    // A friend arrives at the revived table and takes the other paddle, which
+    // is what starts the loop and the broadcast.
+    const opponent = openSocket(revived);
+    expect(messages(opponent)[0]?.['slot']).toBe('right');
+
+    for (let elapsed = 0; elapsed < RALLY_MS; elapsed += 50) {
+      pressUp(gone);
+      vi.advanceTimersByTime(50);
+    }
+
+    // The paddle is still the occupant's, and still where they left it.
+    expect(leftPaddleIn(opponent)).toBe(CENTRED);
+    // And the occupant is still the one being written to: a table that had
+    // handed the seat back would be sending this player's courts to a browser
+    // that has gone, and this one would be watching a frozen court.
+    expect(leftPaddleIn(seated)).toBe(CENTRED);
+    // Nothing has been said to the broken socket since it sat down and broke:
+    // the three frames of its own arrival, and not one court of the rally.
+    expect(messages(gone).map((message) => String(message['kind']))).toEqual([
+      'welcome',
+      'opponent',
+      'snapshot',
+    ]);
   });
 
   it('drives the paddle for the socket that does hold the seat', () => {

@@ -1,8 +1,8 @@
 {
   "slug": "two-buttons-and-hibernation",
   "branch": "feature/two-buttons-and-hibernation",
-  "stage": "built",
-  "updated": "2026-09-06T12:51:01Z",
+  "stage": "reviewed",
+  "updated": "2026-09-07T11:08:04Z",
   "plan": {
     "acs": 10,
     "steps": 8,
@@ -15,12 +15,30 @@
     "suite": "green",
     "head": "1bab8ef"
   },
+  "review": {
+    "round": 1,
+    "lenses": [
+      "behavior",
+      "correctness",
+      "spec-fidelity",
+      "security",
+      "simplicity",
+      "test-quality"
+    ],
+    "missing": [],
+    "findings": 16,
+    "blockers": 0,
+    "head": "da5a460"
+  },
   "log": [
     "2026-08-29T21:44:41Z 1-plan planned 10 ACs, 8 steps, 0 open questions; branched from main at d853c07. Drops the typed table-id path per the user, and closes four recorded follow-ups including harden-and-rematch E2 (hibernation).",
     "2026-09-06T11:29:03Z plan approved by user via 1-plan",
     "2026-09-06T11:29:03Z pipeline launched, diffRange d853c07...HEAD (forked from main)",
     "2026-09-06T12:16:38Z 2-build built 8/8, 19 deviations incl. 2 PLAN DEFECTs (AC1 vs the test strategy on status copy; an evicted table forgets its game), suite green: 146 unit across two vitest projects + 76 behavioural, on macOS and in node:22-bookworm",
     "2026-09-06T12:22:43Z 2-build built 8/8, 20 deviations incl. 2 PLAN DEFECTs (AC1 vs the test strategy on the status copy; an evicted table forgets its game), suite green: 146 unit across two vitest projects + 79 behavioural, on macOS and in node:22-bookworm",
-    "2026-09-06T12:51:01Z CHECKPOINT: session paused by user before the review round. Build is complete and committed at 1bab8ef (state at f9898b5); the six lenses had written nothing, so there is no partial review to reconcile. Resume with /quorum:pipeline skipBuild:true (or /quorum:3-review then /quorum:4-quorum) on this branch. The workflow run wf_da58c526-e00 does not survive the session. Outstanding for a human: PLAN DEFECT 2 \u2014 an evicted table forgets its game, so a waiting player can lose the score; the builder declined to add storage unilaterally and it needs a decision."
+    "2026-09-06T12:51:01Z CHECKPOINT: session paused by user before the review round. Build is complete and committed at 1bab8ef (state at f9898b5); the six lenses had written nothing, so there is no partial review to reconcile. Resume with /quorum:pipeline skipBuild:true (or /quorum:3-review then /quorum:4-quorum) on this branch. The workflow run wf_da58c526-e00 does not survive the session. Outstanding for a human: PLAN DEFECT 2 \u2014 an evicted table forgets its game, so a waiting player can lose the score; the builder declined to add storage unilaterally and it needs a decision.",
+    "2026-09-07T10:28:07Z resumed: review round relaunched with skipBuild over the committed build at 1bab8ef",
+    "2026-09-07T10:59:04Z panel complete, adjudication started",
+    "2026-09-07T11:08:04Z CHECKPOINT 2: paused mid-adjudication. All six reviews are written and committed. The judge had applied partial fixes to worker/table.ts, worker/tests/input.test.ts and worker/tests/liveness.test.ts - 207 lines, 149 unit tests green, both tsc clean, but NO verdict.md and an unknown number of the 16 findings still unaddressed. Resume with /quorum:4-quorum, which re-reads the reviews and the code. Four majors outstanding: this.game and departed both lost on eviction; the markAlive seat-check test made vacuous by the auto-response; and nothing pinning the client heartbeat to the server auto-response frame."
   ]
 }

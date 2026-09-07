@@ -17,7 +17,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SILENT_CLOSE_CODE } from '../../src/net/protocol';
+import { HEARTBEAT_FRAME, SILENT_CLOSE_CODE } from '../../src/net/protocol';
 import { Table, type Env } from '../table';
 import { FakeSocket, installWorkersRuntime, messages, openSocket } from './support/workers';
 
@@ -66,7 +66,30 @@ function slotOf(socket: FakeSocket): unknown {
 
 /** Say the one thing a browser with nothing to report still says. */
 function beat(socket: FakeSocket): void {
-  socket.send(JSON.stringify({ kind: 'alive' }));
+  socket.send(HEARTBEAT_FRAME);
+}
+
+/**
+ * Speak the way a browser with something to report speaks.
+ *
+ * The beat above no longer reaches the object at all — the runtime answers it
+ * from the auto-response pair — so it can no longer stand for "this socket said
+ * something". Anything else a browser sends does: every message runs `markAlive`
+ * on the way in, which is the path a test of the seat check has to take.
+ */
+function speak(socket: FakeSocket): void {
+  socket.send(JSON.stringify({ kind: 'input', input: { up: true, down: false, targetY: null } }));
+}
+
+/**
+ * A beat that misses the auto-response pair by a character.
+ *
+ * The pair is matched byte for byte, so an older bundle or a hand-rolled client
+ * whose frame is spaced differently is a beat the object has to read itself.
+ * That is the one route left to `webSocketMessage`'s `alive` branch.
+ */
+function beatByHand(socket: FakeSocket): void {
+  socket.send('{"kind": "alive"}');
 }
 
 describe('a table and a socket that has gone quiet', () => {
@@ -117,6 +140,24 @@ describe('a table and a socket that has gone quiet', () => {
     expect(kinds(seated)).toEqual(['welcome', 'opponent', 'snapshot']);
   });
 
+  it('does not read a hand-rolled alive frame as a request for another game', () => {
+    /*
+     * The case above no longer reaches the object: the runtime answers the
+     * agreed frame and `webSocketMessage` never runs, so it says nothing about
+     * what the table would do with an `alive` message. This one does reach it.
+     * Without the `alive` branch the frame falls through to `rematch`, and a
+     * client whose beat is spaced differently would take the winner's line down
+     * and reset the score roughly a second after every game ended.
+     */
+    const table = emptyTable();
+    const seated = openSocket(table);
+    expect(kinds(seated)).toEqual(['welcome', 'opponent', 'snapshot']);
+
+    beatByHand(seated);
+
+    expect(kinds(seated)).toEqual(['welcome', 'opponent', 'snapshot']);
+  });
+
   it('ignores a beat from a socket whose seat somebody else now holds', () => {
     const table = emptyTable();
 
@@ -140,6 +181,36 @@ describe('a table and a socket that has gone quiet', () => {
     // So the seat is taken back on the schedule the occupant's own silence set.
     // Were the orphaned socket able to speak for this seat, it could hold a
     // table for a browser that has gone for as long as it kept beating.
+    expect(arrived.closes).toEqual([HUNG_UP]);
+  });
+
+  it('ignores anything else from a socket whose seat somebody else now holds', () => {
+    /*
+     * The same guarantee as the case above, asked with a frame that actually
+     * reaches the object. Since the heartbeat became the runtime's to answer,
+     * a beat from an orphaned socket is stopped by the auto-response rather
+     * than by `markAlive`'s seat check — so the check itself needs a message
+     * the runtime hands over. Every message runs `markAlive`; an input is the
+     * one a browser sends most.
+     */
+    const table = emptyTable();
+
+    const left = openSocket(table);
+    left.peer.fail();
+
+    const arrived = openSocket(table);
+    expect(slotOf(arrived)).toBe('left');
+
+    // Halfway to the occupant's deadline, the socket that used to hold the seat
+    // says something the object itself reads.
+    vi.advanceTimersByTime(TIMEOUT_MS / 2);
+    speak(left);
+
+    vi.advanceTimersByTime(TIMEOUT_MS / 2);
+
+    // Unguarded, that message stamps this seat as heard from and the occupant's
+    // deadline moves out from under them — a table held open for a browser that
+    // has gone, by a socket that is not sitting at it.
     expect(arrived.closes).toEqual([HUNG_UP]);
   });
 });
