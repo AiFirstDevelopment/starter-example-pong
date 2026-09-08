@@ -1,0 +1,11 @@
+flowchart LR
+    S["<b>input_schema</b><br/><i>you declare the shape</i><br/>object with<br/>command: string"]
+    M["<b>Claude</b><br/><i>fills it in</i>"]
+    I["<b>tool_use.input</b><br/><i>you receive that shape</i><br/>{ command:<br/>'sed -n 20,44p ...' }"]
+    H["<b>your handler</b><br/>runBash(input.command)"]
+
+    S --> M --> I --> H
+
+    style S fill:#1f5f5b,stroke:#2dd4bf,color:#fff
+    style I fill:#1f5f5b,stroke:#2dd4bf,color:#fff
+    style M fill:#334155,stroke:#94a3b8,color:#fff

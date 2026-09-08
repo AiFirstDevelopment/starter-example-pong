@@ -330,16 +330,43 @@ knowledge rather than one vendor's format.
 Read the one above as a sentence: *this tool takes an object; that object has a
 property called `command`, which is a string; `command` is mandatory.*
 
-The top-level `"type": "object"` is not a stylistic choice, and it is effectively
-the only legal value. A tool call is always a **bag of named parameters**, never a
-bare value — what comes back is
+### It describes what comes back
 
-```json
-{ "command": "sed -n '20,44p' tests/e2e/court.spec.ts" }
+This is the part worth being concrete about, because that name suggests
+documentation and it is not. **It is the shape of the arguments the
+model will hand you.** You declare it; the model fills it in; your handler reads
+what arrives. Same shape at both ends.
+
+![The round trip. You declare the shape, the model fills it in, your handler reads it.](diagrams/ch1-input-schema.png)
+
+In code, all three steps:
+
+```typescript
+// 1. You declare the shape.
+input_schema: {
+  type: "object",
+  properties: { command: { type: "string" } },
+  required: ["command"],
+}
+
+// 2. The model sends one that fits, inside a tool_use block.
+{
+  type: "tool_use",
+  id: "toolu_01...",
+  name: "bash",
+  input: { command: "sed -n '20,44p' tests/e2e/court.spec.ts" },
+}
+
+// 3. Your handler reads it — and `command` is a string because you said so.
+const { command } = block.input as { command: string };
+runBash(command, repoRoot);
 ```
 
-so the outer thing is an object and `properties` names the parameters inside it.
-There is no form of tool that takes a naked string.
+Now the reason the outer `type` is always `"object"`: a tool call passes **named
+arguments**, exactly like a function call with keyword parameters. `bash` is
+being called with `command="…"`. A thing with named fields is, in JSON, an
+object — so the top level is an object and `properties` lists the parameter
+names. There is no form of tool that takes a single bare unnamed value.
 
 The keywords worth knowing, all standard JSON Schema:
 
