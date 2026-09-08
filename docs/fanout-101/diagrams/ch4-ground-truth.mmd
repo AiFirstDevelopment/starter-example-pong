@@ -1,0 +1,15 @@
+flowchart LR
+    REC["the quorum record<br/>9 verdicts"] --> A["100 finding rows<br/>judge ruled on each"]
+    REC --> B["152 citations<br/>claim + cited test"]
+
+    A --> AL["<b>free labels</b><br/>42 accepted, 3 rejected<br/><i>adjacent task, not identical</i>"]
+
+    B --> MUT["seed a defect<br/>strengthen the claim<br/>or repoint the line"]
+    MUT --> ML["<b>exact labels</b><br/>answer known by<br/>construction"]
+
+    AL --> SCORE["score:<br/>precision / recall<br/>vs 3 baselines"]
+    ML --> SCORE
+
+    style ML fill:#1f5f5b,stroke:#2dd4bf,color:#fff
+    style SCORE fill:#1f5f5b,stroke:#2dd4bf,color:#fff
+    style AL fill:#334155,stroke:#94a3b8,color:#fff

@@ -1,0 +1,12 @@
+flowchart LR
+    G["goal in<br/><i>claim + citation</i>"] --> M
+
+    M["<b>Claude</b><br/>decides an action"] -->|"stop_reason:<br/>tool_use"| H
+
+    H["<b>your harness</b><br/>validates, then executes<br/><i>sed / grep</i>"] -->|"tool_result<br/>appended to messages"| M
+
+    M -->|"stop_reason:<br/>report tool"| OUT["<b>verdict out</b><br/><i>overstated</i>"]
+
+    style M fill:#334155,stroke:#94a3b8,color:#fff
+    style H fill:#1f5f5b,stroke:#2dd4bf,color:#fff
+    style OUT fill:#1f5f5b,stroke:#2dd4bf,color:#fff

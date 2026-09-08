@@ -1,0 +1,339 @@
+% LaTeX Template for Pandoc - book PDF generation
+% KDP 6"x9" format with callout styling
+
+\documentclass[11pt,twoside]{book}
+
+% Page geometry for KDP 6"x9" - standard KDP margins
+% includefoot ensures footer (page number) is within the margin boundary
+\usepackage[
+  paperwidth=6in,
+  paperheight=9in,
+  inner=0.75in,
+  outer=0.5in,
+  top=0.75in,
+  bottom=0.6in,
+  includefoot,
+  footskip=0.3in
+]{geometry}
+
+% Aggressive line breaking to prevent ANY margin overflow
+% These settings ensure text ALWAYS wraps before reaching margin
+\tolerance=9999
+\emergencystretch=3em
+\hfuzz=2pt
+\hbadness=10000
+
+% Allow footnotes more flexibility for long URLs
+\interfootnotelinepenalty=10000
+
+% Essential packages
+\usepackage{fontspec}
+\usepackage{xcolor}
+\usepackage{graphicx}
+% Pandoc copies images it knows about (markdown ![](...) ) into its temporary
+% build directory, but images pulled in via raw LaTeX (e.g. the full-page
+% \chapterseparator) are not copied. Point graphicx at the real resource
+% directory so those resolve. The build passes -V graphicspath="<abs>/chapters".
+$if(graphicspath)$
+\graphicspath{{$graphicspath$/}}
+$endif$
+% Allow URLs to break at any character - use xurl for aggressive breaking
+\PassOptionsToPackage{hyphens}{url}
+\usepackage{xurl}
+\usepackage[draft]{hyperref}  % draft mode disables ALL link boxes for print
+\urlstyle{same}
+\Urlmuskip=0mu plus 1mu
+% Break URLs at any character for very long URLs
+\makeatletter
+\g@addto@macro{\UrlBreaks}{\UrlOrds}
+\g@addto@macro{\UrlBreaks}{\do\-\do\_\do\.\do\@\do\/\do\:}
+\makeatother
+
+% Allow inline code (\texttt) to break at character boundaries.
+% Pandoc converts inline `code` spans to \texttt{...}; without this, long
+% identifiers (Java type names, base64 tokens, dotted config keys, log lines)
+% overflow the right margin because \texttt has no breakpoints.
+% This recursive macro inserts \allowbreak after every token in the argument,
+% so short identifiers stay intact (TeX prefers no break) and only over-long
+% ones break. Equivalent to seqsplit but without the package dependency.
+% Must use single-token \allowbreak (not \penalty -1\relax) because some
+% \texttt arguments contain accent commands like \^ that read the next
+% token as their argument; a multi-token penalty between accent and char
+% breaks compilation.
+% The terminator must be a unique sentinel control sequence, not \@empty:
+% pandoc emits \textless{} and \textgreater{} for < and >, and a naive
+% \ifx\@empty#1\@empty test mistakenly matches the empty {} group in
+% those sequences, so codebreak terminates early and the tail of long
+% \texttt arguments gets no breakpoints (e.g. provider.<id> overflows).
+\makeatletter
+\def\@codebreak#1{%
+  \ifx\@empty#1\@empty\else
+    #1\allowbreak
+    \expandafter\@codebreak
+  \fi
+}
+\let\origtexttt\texttt
+\renewcommand{\texttt}[1]{\origtexttt{\@codebreak#1\@empty}}
+\makeatother
+
+% Allow code blocks (fvextra/fancyvrb Verbatim) to break long unbreakable
+% lines anywhere — needed for things like base64-encoded JWTs in fenced
+% code blocks that have no natural whitespace breakpoints. Deferred to
+% \AtBeginDocument so it runs after fvextra is loaded later in the preamble.
+% Pandoc emits plain \begin{verbatim} for unannotated fenced code blocks
+% (no language tag); plain LaTeX verbatim does NOT wrap, so override it
+% to use fvextra's Verbatim which respects breaklines/breakanywhere.
+\AtBeginDocument{%
+  \fvset{breaklines=true,breakanywhere=true}%
+  \DefineVerbatimEnvironment{verbatim}{Verbatim}%
+    {breaklines=true,breakanywhere=true,fontsize=\scriptsize}%
+}
+
+\makeatletter
+% Show message on auto-generated blank pages (e.g. before chapters)
+\renewcommand{\cleardoublepage}{%
+  \clearpage
+  \if@twoside
+    \ifodd\c@page\else
+      \thispagestyle{empty}%
+      \vspace*{\fill}%
+      \begin{center}\textit{This page intentionally left blank}\end{center}%
+      \vspace*{\fill}%
+      \clearpage
+    \fi
+  \fi
+}
+\makeatother
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{calc}
+\usepackage{caption}
+\usepackage{amssymb}
+
+% Fix for pandoc longtable caption positioning
+\captionsetup[longtable]{position=above}
+
+% Define 'none' counter for pandoc's table caption suppression
+\newcounter{none}
+\usepackage{framed}
+\usepackage{mdframed}
+\usepackage{fvextra}
+
+% Code blocks: smaller font with line wrapping for long lines
+% Apply to ALL verbatim environments pandoc might use
+\fvset{
+  fontsize=\scriptsize,
+  breaklines=true,
+  breakanywhere=true,
+  breaksymbol={},
+  breakanywheresymbolpre={}
+}
+
+% Callout colors — uniform light gray + black border for B&W KDP print.
+% The bold lead-in word (Key Insight:, Pro Tip:, Warning:, Rule:, Example:)
+% carries the type signal; varying background colors washed out unevenly
+% in grayscale conversion.
+\definecolor{calloutbg}{HTML}{F5F5F5}
+\definecolor{calloutborder}{HTML}{000000}
+\definecolor{codebg}{HTML}{F5F5F5}
+
+% Callout environments using mdframed (nobreak prevents page splits).
+% All five share the same visual style; only the semantic name differs.
+\newmdenv[
+  backgroundcolor=calloutbg,
+  linecolor=calloutborder,
+  linewidth=0.5pt,
+  leftmargin=0pt,
+  rightmargin=0pt,
+  innerleftmargin=10pt,
+  innerrightmargin=10pt,
+  innertopmargin=8pt,
+  innerbottommargin=8pt,
+  nobreak=true
+]{calloutinsight}
+
+\newmdenv[
+  backgroundcolor=calloutbg,
+  linecolor=calloutborder,
+  linewidth=0.5pt,
+  leftmargin=0pt,
+  rightmargin=0pt,
+  innerleftmargin=10pt,
+  innerrightmargin=10pt,
+  innertopmargin=8pt,
+  innerbottommargin=8pt,
+  nobreak=true
+]{callouttip}
+
+\newmdenv[
+  backgroundcolor=calloutbg,
+  linecolor=calloutborder,
+  linewidth=0.5pt,
+  leftmargin=0pt,
+  rightmargin=0pt,
+  innerleftmargin=10pt,
+  innerrightmargin=10pt,
+  innertopmargin=8pt,
+  innerbottommargin=8pt,
+  nobreak=true
+]{calloutwarning}
+
+\newmdenv[
+  backgroundcolor=calloutbg,
+  linecolor=calloutborder,
+  linewidth=0.5pt,
+  leftmargin=0pt,
+  rightmargin=0pt,
+  innerleftmargin=10pt,
+  innerrightmargin=10pt,
+  innertopmargin=8pt,
+  innerbottommargin=8pt,
+  nobreak=true
+]{calloutrule}
+
+\newmdenv[
+  backgroundcolor=calloutbg,
+  linecolor=calloutborder,
+  linewidth=0.5pt,
+  leftmargin=0pt,
+  rightmargin=0pt,
+  innerleftmargin=10pt,
+  innerrightmargin=10pt,
+  innertopmargin=8pt,
+  innerbottommargin=8pt,
+  nobreak=true
+]{calloutexample}
+
+% Image scaling - fit within text area with safety margin
+\setkeys{Gin}{width=0.9\linewidth,height=0.85\textheight,keepaspectratio}
+
+% Force figures to not float and have captions below
+\usepackage{float}
+\floatplacement{figure}{H}
+\captionsetup[figure]{position=below,width=\linewidth,justification=centering,font=small,skip=10pt,singlelinecheck=off,format=plain}
+
+% Full-page chapter-separator illustration.
+% The separator PNGs are authored at exactly 6"x9" (= paper size) with the
+% artwork centered inside built-in margins, so we draw them edge-to-edge as a
+% one-page shipout background. We bias the separator onto a verso (left) page
+% so the chapter opening (forced to a recto by the book class) faces it,
+% avoiding an "intentionally left blank" page wedged between the two.
+\usepackage{eso-pic}
+\newcommand{\chapterseparator}[1]{%
+  \clearpage
+  \ifodd\value{page}% upcoming page is a recto; push separator to the next verso
+    \thispagestyle{empty}\null\clearpage
+  \fi
+  \thispagestyle{empty}%
+  \AddToShipoutPictureBG*{\put(0,0){\includegraphics[width=\paperwidth,height=\paperheight]{#1}}}%
+  \null
+  \clearpage
+}
+
+
+% Chapter and section styling
+\titleformat{\chapter}[display]
+  {\normalfont\huge\bfseries}
+  {\chaptertitlename\ \thechapter}
+  {20pt}
+  {\Huge}
+
+\titleformat{\section}
+  {\normalfont\Large\bfseries}
+  {\thesection}
+  {1em}
+  {}
+
+% Running headers with chapter name and page number
+% Use outer-edge-only positioning to avoid gutter conflicts (KDP requirement)
+\pagestyle{fancy}
+\fancyhf{}
+% Limit header width to prevent overflow - constrain to textwidth
+\setlength{\headwidth}{\textwidth}
+% Truncate long chapter names to prevent overflow
+\fancyhead[RO]{\footnotesize\nouppercase{\leftmark}\hfill\thepage}
+\fancyhead[LE]{\footnotesize\thepage\hfill\nouppercase{\leftmark}}
+\renewcommand{\headrulewidth}{0pt}  % Remove header rule to prevent overflow
+\renewcommand{\chaptermark}[1]{\markboth{\chaptername\ \thechapter.\ #1}{}}
+\renewcommand{\sectionmark}[1]{}
+
+% Chapter pages: page number only at bottom
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+% Hyperlink styling for B&W KDP print: links render as plain black text.
+% draft=true also disables PDF clickability, so links exist purely as
+% reference text in the printed page.
+\hypersetup{
+  draft=true,
+  colorlinks=true,
+  linkcolor=black,
+  urlcolor=black,
+  citecolor=black,
+  pdfcreator={},
+  pdfproducer={}
+}
+
+% Build stamp. Passed in at build time via -V buildstamp="..."; rendered as a
+% printer's-key-style code at the foot of the copyright page (see callouts.lua).
+% Empty if the variable is not supplied, so the page degrades cleanly.
+\newcommand{\buildstamp}{$if(buildstamp)$$buildstamp$$endif$}
+
+% Modern book typography - no indent, space between paragraphs
+\setlength{\parskip}{0.6\baselineskip plus 2pt}
+\setlength{\parindent}{0pt}
+\linespread{1.2}
+
+% Justified text with good hyphenation (newspaper style)
+\usepackage{microtype}
+% tolerance set earlier (9999) - don't override
+\hyphenpenalty=50
+\exhyphenpenalty=50
+
+% List spacing
+\setlist{itemsep=3pt, parsep=3pt, topsep=6pt}
+
+% Only number chapters, not sections
+\setcounter{secnumdepth}{0}
+
+% Pandoc requirements
+\providecommand{\tightlist}{%
+  \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+% Pandoc image handling
+\makeatletter
+\def\maxwidth{\ifdim\Gin@nat@width>\linewidth\linewidth\else\Gin@nat@width\fi}
+\def\maxheight{\ifdim\Gin@nat@height>\textheight\textheight\else\Gin@nat@height\fi}
+\makeatother
+\setkeys{Gin}{width=0.9\maxwidth,height=0.85\textheight,keepaspectratio}
+
+% Pandoc bounded figures
+\newcommand{\pandocbounded}[1]{#1}
+
+% Other pandoc helpers
+\newcommand{\passmark}{PASS}
+\newcommand{\failmark}{FAIL}
+
+$if(highlighting-macros)$
+$highlighting-macros$
+$endif$
+
+\begin{document}
+
+% Prevent text overflow at page bottom - allow natural page endings
+\raggedbottom
+
+% Prevent orphans and widows that can cause layout issues
+\widowpenalty=10000
+\clubpenalty=10000
+
+$body$
+
+\end{document}

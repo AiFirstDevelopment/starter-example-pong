@@ -1,0 +1,17 @@
+flowchart LR
+    START["where should the<br/>orchestrator run?"] --> Q1
+
+    Q1{"how bad if it<br/>dies at 80%?"}
+    Q1 -->|"just rerun it"| Q2
+    Q1 -->|"unacceptable"| DUR["durable workflow<br/><i>Step Functions</i>"]
+
+    Q2{"who triggers it?"}
+    Q2 -->|"a person, ad hoc"| CLI["a plain CLI process<br/><i>npx tsx audit.ts</i>"]
+    Q2 -->|"a verdict landing"| Q3
+
+    Q3{"does it need<br/>the git repo?"}
+    Q3 -->|"yes — it reads tests"| GHA["<b>GitHub Actions</b><br/><i>repo already checked out</i>"]
+    Q3 -->|"no, under 15 min"| LAM["Lambda"]
+
+    style GHA fill:#1f5f5b,stroke:#2dd4bf,color:#fff
+    style CLI fill:#334155,stroke:#94a3b8,color:#fff
