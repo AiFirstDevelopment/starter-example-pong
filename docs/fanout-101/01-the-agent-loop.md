@@ -6,7 +6,7 @@
 > `docs/work/<slug>/verdict.md` — a judge's ruling that names each acceptance
 > criterion, declares it met, and cites a test as proof: *"AC1 | yes |
 > `tests/e2e/court.spec.ts:20` — …"*. Nine verdicts exist as of this writing,
-> carrying **152 such citations** between them.
+> carrying **117 such citations** between them.
 >
 > Nothing checks whether those citations are true. The whole quality argument of
 > this repository rests on them, and they have never been audited. That is the
@@ -286,8 +286,8 @@ Four possible answers, and the middle two are the ones that earn the project:
 ::: {.callout-warning}
 **Warning:** `unresolvable` is a trap, and it is worth seeing why now. A purely
 mechanical check — does this path exist, is this line number within the file —
-passes on **142 of the 152** citations here, and the other ten are just prose
-that omitted the directory. Run that check and you will conclude the record is
+passes on **113 of the 117** citations here, and the other four only name a
+file without its directory. Run that check and you will conclude the record is
 clean. It is not. The defects are semantic, and no amount of path validation
 finds them.
 :::
@@ -651,7 +651,7 @@ turn 4  report({
         })
 ```
 
-That is a real finding, and it is the first citation of the 152.
+That is a real finding, and it is the first citation of the 117.
 
 ::: {.callout-insight}
 **Key Insight:** The distinction is not pedantic here, which is what makes it a
@@ -682,7 +682,7 @@ identically, and the returned object would have looked exactly as convincing.
 Stopping is not the same as succeeding.
 
 That is the crack the rest of the series widens. Chapter 2 points this agent at
-all 152 citations and discovers that the obvious way to do it is wrong. Chapter 3
+all 117 citations and discovers that the obvious way to do it is wrong. Chapter 3
 is about getting a second opinion that is actually second. Chapter 4 is about
 finding out whether any of it works.
 

@@ -9,19 +9,22 @@
   "scripts": {
     "dev": "vite",
     "dev:table": "npx wrangler dev --config worker/wrangler.toml --port 8787 --local",
-    "build": "tsc --noEmit && tsc --noEmit -p worker && vite build",
+    "build": "tsc --noEmit && tsc --noEmit -p worker && tsc --noEmit -p tools/audit-evidence && vite build",
     "preview": "vite preview --port 4173 --strictPort",
     "test:unit": "vitest run",
     "test:e2e": "playwright test",
     "test": "npm run test:unit && npm run test:e2e",
     "deploy": "npm run deploy:table && npm run deploy:site",
     "deploy:table": "npx wrangler deploy --config worker/wrangler.toml",
-    "deploy:site": "npm run build && npx wrangler pages deploy dist --project-name=pong --branch=main"
+    "deploy:site": "npm run build && npx wrangler pages deploy dist --project-name=pong --branch=main",
+    "audit:evidence": "tsx tools/audit-evidence/cli.ts"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^0.124.0",
     "@cloudflare/workers-types": "^5.20260826.1",
     "@playwright/test": "^1.47.0",
     "@types/node": "^26.3.0",
+    "tsx": "^4.23.13",
     "typescript": "^5.5.4",
     "vite": "^6.4.3",
     "vitest": "^3.2.7",

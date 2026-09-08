@@ -198,7 +198,7 @@ Per citation: one audit, plus two skeptics on the supported ones. The skeptics
 are cheaper than the audit — they are given the citation rather than having to
 locate it — so call it 2.5× the single-pass cost overall.
 
-For 152 citations that is a few dollars and about twenty minutes of wall-clock at
+For 117 citations that is a few dollars and about twenty minutes of wall-clock at
 six-way concurrency. For the recurring case in chapter 5, where a run covers only
 the verdicts that changed, it is cents.
 

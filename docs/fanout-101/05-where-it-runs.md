@@ -13,7 +13,7 @@ Almost every infrastructure decision here follows from one observation:
 **An orchestrator spends its life blocked on network calls.**
 
 - Near-zero CPU. It is not computing anything; it is waiting on HTTP.
-- Long wall-clock. 152 citations at six-way concurrency is 15–30 minutes.
+- Long wall-clock. 117 citations at six-way concurrency is 15–30 minutes.
 - It holds state the whole time — the results collected so far.
 - It is bursty. Nothing for days, then a run the moment a verdict lands.
 
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc, cache: npm }
       - run: npm ci
-      - run: npx tsx tools/audit-evidence.ts --changed-since origin/main
+      - run: npx tsx tools/audit-evidence/cli.ts --changed-since origin/main
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
@@ -126,7 +126,7 @@ const work = opts.changedSince
 ```
 
 A PR that adds one verdict audits perhaps sixteen citations — a couple of minutes
-and a few cents. A weekly `schedule:` run does all 152 and catches the drift that
+and a few cents. A weekly `schedule:` run does all 117 and catches the drift that
 per-PR runs cannot see, because drift is exactly what happens between PRs.
 
 ---
@@ -176,7 +176,7 @@ every call fails instantly.
 
 ## 5. Two cost controls that pay for themselves
 
-**Cache the prefix.** Every one of the 152 subagents sends an identical system
+**Cache the prefix.** Every one of the 117 subagents sends an identical system
 prompt and identical tool definitions — around 800 tokens of unchanging text at
 the front of each request. **Prompt caching** lets the API reuse that prefix
 instead of reprocessing it:
@@ -240,7 +240,7 @@ success. In CI that means a non-zero exit when anything went unaudited, and a
 summary that leads with the number:
 
 ```
-152 discovered · 139 confirmed · 4 overturned · 5 split · 4 problems · 0 NOT AUDITED
+117 discovered · 104 confirmed · 4 overturned · 5 split · 4 problems · 0 NOT AUDITED
 ```
 
 **Do not make it a merge gate yet.** The regression suite is a required check
@@ -270,4 +270,4 @@ it once at this size, you can now recognise them in something larger.
 
 And there is a finding to go fix. `single-player-pong`, AC1: the record claims
 the game never constructs an `AudioContext` before the start key, and the suite
-proves only that it plays no sound. One hundred and fifty-one to go.
+proves only that it plays no sound. One hundred and sixteen to go.

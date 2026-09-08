@@ -146,7 +146,7 @@ A score with nothing to compare it against is decoration. Three baselines, in
 increasing order of how much they should worry you:
 
 **The mechanical check.** Does the path exist, is the line in range. This is the
-one to run first, and on this record it passes 142 of 152 citations and finds
+one to run first, and on this record it passes 113 of 117 citations and finds
 **zero** real defects — including the AC1 case, whose line number is perfectly
 accurate. Recall: 0.00. That is the bar the whole project has to clear, and it
 also explains why the project exists: the cheap check is not merely weaker, it is
@@ -210,7 +210,7 @@ next. Here, output goes to a person who will re-read the flagged citations.
   is "the record has been checked." A checker that misses one defect in four is
   worse than no checker, because it manufactures confidence.
 - **Precision above ~0.6 is workable.** Two false alarms for every three real
-  findings is a tolerable reading load when the alternative is reading all 152.
+  findings is a tolerable reading load when the alternative is reading all 117.
 - **Not-audited must be zero, or loudly reported.** Non-negotiable, for the
   reason in chapter 2 §5.
 

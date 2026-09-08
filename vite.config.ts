@@ -15,10 +15,16 @@ export default defineConfig({
      * and its siblings exist — a test that drives `worker/table.ts` cannot
      * type-check anywhere else. Vitest runs both in node; the split is what
      * lets `npm run build` check each with the types it actually has.
+     *
+     * `tools` is the third: node code with no DOM and no Workers types,
+     * under `tools/audit-evidence/tsconfig.json`. It is not part of the
+     * game — it audits the review record — but it is checked and tested
+     * here rather than left as an unchecked script.
      */
     projects: [
       { test: { name: 'unit', include: ['tests/unit/**/*.test.ts'] } },
       { test: { name: 'worker', include: ['worker/tests/**/*.test.ts'] } },
+      { test: { name: 'tools', include: ['tools/**/*.test.ts'] } },
     ],
   },
 });

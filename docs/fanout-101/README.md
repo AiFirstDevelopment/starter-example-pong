@@ -9,9 +9,10 @@ criterion, declares it met, and cites a test as proof. Nothing checks whether
 those citations are true, and the repository's whole quality argument rests on
 them.
 
-As of this writing there are **nine verdicts** carrying **152 citations** across
-**75 acceptance criteria** and 100 finding rows. A mechanical check — does the
-path exist, is the line in range — passes 142 of the 152 and finds nothing. The
+As of this writing there are **nine verdicts** carrying **117 citations** — 98
+from 67 acceptance criteria, 19 from finding rows — pointing at 37 different
+source files. A mechanical check — does the path exist, is the line in range —
+passes 113 of the 117 and finds nothing. The
 worked example throughout is the very first citation of the set:
 **`single-player-pong` AC1**, cited to `tests/e2e/court.spec.ts:20`, whose claim
 turns out to be **overstated** — the record says the game never constructs an
@@ -29,8 +30,19 @@ the next time it runs, with no edit to anything.
 | [4 — Measurement](04-measurement.md) | Ground truth from the judge's own dispositions and from seeded defects, leakage, precision/recall, baselines and ablations |
 | [5 — Where It Runs](05-where-it-runs.md) | CLI vs Actions vs Lambda, path-filtered triggers, rate limits, prompt caching, spend caps, and what breaks unattended |
 
-Examples are TypeScript against `@anthropic-ai/sdk`. They are standalone scripts,
-not part of the build — nothing here changes how Pong is built or tested.
+Examples are TypeScript against `@anthropic-ai/sdk`, and they are not
+illustrations: the working tool is in
+[`tools/audit-evidence/`](../../tools/audit-evidence/), type-checked by
+`npm run build` and covered by the `tools` project in `npm run test:unit`. It
+audits the review record and has nothing to do with the game — no part of how
+Pong itself is built, bundled or behaves is affected.
+
+Two modes need no API key, which is the fastest way to see what this is about:
+
+```bash
+npx tsx tools/audit-evidence/cli.ts --dry-run      # what would be audited
+npx tsx tools/audit-evidence/cli.ts --mechanical   # the baseline it must beat
+```
 
 ## Who this is for
 

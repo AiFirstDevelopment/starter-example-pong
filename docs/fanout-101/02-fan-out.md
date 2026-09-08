@@ -4,7 +4,7 @@
 Chapter 1 built one agent that audits one citation. Now point it at the whole
 record.
 
-The naive move is to widen the prompt — *"audit these 152 citations"* — and let
+The naive move is to widen the prompt — *"audit these 117 citations"* — and let
 one agent work through them. Don't. Understanding why is the point of this
 chapter.
 
@@ -25,7 +25,7 @@ they accumulate in one conversation:
 | 10 | ~110k | fine |
 | 40 | ~410k | still no error |
 | 100 | ~1M | at the ceiling |
-| 152 | — | does not fit |
+| 117 | — | does not fit |
 
 This one does not even reach the interesting failure before it hits a wall,
 which makes it easy to dismiss as a size problem. It is not. Halve the corpus so
@@ -43,9 +43,9 @@ degraded-mode flag. There is only a gradual slide in judgment that you can detec
 in exactly one way, which is chapter 4.
 
 **Cost explodes.** You resend the whole history every turn. One conversation over
-all 152 costs on the order of 116 million input tokens; 152 independent
-conversations cost under two million. The fan-out is not merely faster. It is
-roughly sixty times cheaper.
+all 117 costs on the order of 69 million input tokens; 117 independent
+conversations cost about 1.4 million. The fan-out is not merely faster. It is
+roughly fifty times cheaper.
 
 **One failure kills everything.** A malformed tool result at citation 90 and you
 have lost the previous 89.
@@ -77,7 +77,7 @@ being bought:
 - Its failure is contained to one citation.
 - Its 12k tokens are the 12k tokens that matter for *this* claim.
 
-The 91st citation gets the same quality of attention as the first. That property
+The hundredth citation gets the same quality of attention as the first. That property
 is the entire reason for the chapter.
 
 ---
@@ -93,8 +93,8 @@ every run**, which is the difference between a script that was true once and a
 tool that stays true:
 
 ```typescript
-import { glob } from "node:fs/promises";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 
 /** One unit of work: a claim from a verdict, and the citation offered for it. */
 export interface Citation {
@@ -104,27 +104,42 @@ export interface Citation {
   ref: string;         // "tests/e2e/court.spec.ts:20"
 }
 
-const REF = /`?([\w./-]+\.ts):(\d+)`?/g;
+const REF = /`?([A-Za-z0-9][A-Za-z0-9/._-]*\.ts):(\d+)`?/g;
+const ROW = /^\|\s*(AC\d+|F\d+)\s*\|([^|]*)\|(.*)\|\s*$/;
 
 export async function discover(repoRoot: string): Promise<Citation[]> {
+  const workRoot = join(repoRoot, "docs", "work");
   const found: Citation[] = [];
 
-  for await (const path of glob("docs/work/*/verdict.md", { cwd: repoRoot })) {
-    const slug = path.split("/")[2];
-    const text = await readFile(`${repoRoot}/${path}`, "utf8");
+  let slugs: string[];
+  try {
+    slugs = (await readdir(workRoot, { withFileTypes: true }))
+      .filter((e) => e.isDirectory()).map((e) => e.name).sort();
+  } catch {
+    return found;                       // no docs/work at all — not an error
+  }
+
+  for (const slug of slugs) {
+    let text: string;
+    try {
+      text = await readFile(join(workRoot, slug, "verdict.md"), "utf8");
+    } catch {
+      continue;                         // planned or built, not yet adjudicated
+    }
 
     for (const line of text.split("\n")) {
-      const row = line.match(/^\|\s*(AC\d+|F\d+)\s*\|(.*)\|(.*)\|\s*$/);
+      const row = ROW.exec(line);
       if (!row) continue;
 
       const [, criterion, , evidence] = row;
-      for (const [, file, lineNo] of evidence.matchAll(REF)) {
-        found.push({
-          slug,
-          criterion,
-          claim: evidence.trim(),
-          ref: `${file}:${lineNo}`,
-        });
+      const claim = evidence.trim();
+      const seen = new Set<string>();
+
+      for (const [, file, lineNo] of claim.matchAll(REF)) {
+        const ref = `${file}:${lineNo}`;
+        if (seen.has(ref)) continue;
+        seen.add(ref);
+        found.push({ slug, criterion, claim, ref });
       }
     }
   }
@@ -133,7 +148,15 @@ export async function discover(repoRoot: string): Promise<Citation[]> {
 }
 ```
 
-Today that returns 152 citations across nine verdicts. Tomorrow, when
+That is the code, not a sketch of it —
+[`tools/audit-evidence/discover.ts`](../../tools/audit-evidence/discover.ts) is
+this file with its comments. Both `catch` blocks are load-bearing rather than
+defensive noise: a repository with no `docs/work` yet has nothing to audit, and a
+work item that has been planned but not adjudicated has no verdict. Neither is an
+error, and treating either as one would make the tool useless on the day it was
+most worth running.
+
+Today that returns 117 citations across nine verdicts. Tomorrow, when
 `two-buttons-and-hibernation` finishes adjudicating and its verdict lands, it
 returns however many that verdict adds — with no edit to this file, no list to
 update, and no chance of the list silently going stale. The same is true when a
@@ -148,8 +171,18 @@ you can put in CI — which is exactly where chapter 5 puts it.
 :::
 
 The count is therefore not a constant of the system. Every figure in this book —
-152, nine verdicts, 75 acceptance criteria — is a reading taken on one day, and
-the program is designed so that none of them are load-bearing.
+117, nine verdicts, 67 criteria — is a reading taken on one day, and the
+program is designed so that none of them are load-bearing.
+
+One of those numbers moved while this was being written, and it is worth saying
+why rather than quietly renumbering. A first pass counted every `file.ts:LINE`
+appearing anywhere in a verdict and got 152. The parser above counts only those
+inside a table row keyed by an `AC` or an `F`, and gets 117. The difference is
+thirty-five references that live in prose — narrative sections, notes on what was
+changed — with no claim attached to them. Those are not units of work: there is
+nothing to audit a citation *against* unless a claim sits beside it. The number
+fell because the definition got precise, which is what implementing a thing does
+to it.
 
 ---
 
@@ -186,12 +219,12 @@ export async function auditAll(repoRoot: string, concurrency = 6) {
 
 Small as it is, three decisions in there are the ones that matter.
 
-**Concurrency is bounded.** `Promise.all` over 152 unbounded requests earns you
+**Concurrency is bounded.** `Promise.all` over 117 unbounded requests earns you
 `429 Too Many Requests`, and enough of them to fail the run. Six at a time is a
 starting point; chapter 5 is about picking the number honestly.
 
 **Failures are recorded, not thrown.** One citation that times out must not take
-down the other 151. The `catch` is not defensive clutter — it is what makes the
+down the other 116. The `catch` is not defensive clutter — it is what makes the
 next point possible.
 
 **Failures are counted, and they are not successes.** This is the one people get
@@ -253,7 +286,7 @@ the orchestrator is about forty:
 ```
 
 That ratio is the point, not a side effect. It is what keeps the orchestrator's
-own context tiny no matter how many verdicts exist — 152 of these is about 6k
+own context tiny no matter how many verdicts exist — 117 of these is about 5k
 tokens, and a thousand would still be manageable. The system scales with the
 record because the summaries scale and the transcripts do not.
 
